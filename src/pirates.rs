@@ -322,7 +322,7 @@ fn spawn_pirate_fleet(
         }),
         chest_body_mesh: meshes.add(Cuboid::new(2.2, 1.35, 1.5)),
         chest_trim_mesh: meshes.add(Cuboid::new(2.35, 0.26, 1.62)),
-        chest_ring_mesh: meshes.add(Torus::new(0.20, 3.0)),
+        chest_ring_mesh: meshes.add(Torus::new(2.45, 3.0)),
         chest_ring_mat: materials.add(StandardMaterial {
             base_color: Color::srgba(1.0, 0.84, 0.22, 0.72),
             emissive: LinearRgba::rgb(1.1, 0.82, 0.15),

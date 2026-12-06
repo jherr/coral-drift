@@ -40,6 +40,8 @@ pub enum UiAction {
     BuyOrEquipShip(ShipTier),
     RepairHull,
     UpgradeCannons,
+    HireQuartermaster,
+    ToggleAutopilot,
     SetDestination(usize),
 }
 
@@ -315,7 +317,7 @@ fn build_town_dock_card(
             })
             .with_children(|left| {
                 left.spawn((
-                    Text::new(format!("{} — Harbor Port", island.name)),
+                    Text::new(format!("{} - Harbor Port", island.name)),
                     TextFont {
                         font_size: FontSize::Px(22.0),
                         ..default()
@@ -545,7 +547,7 @@ fn build_world_ledger_card(
             }
         }
         let hold_summary = if hold_parts.is_empty() {
-            "Cargo Hold Empty — Dock at any town [F] to buy bargain tropical goods!".to_string()
+            "Cargo Hold Empty - Dock at any town [F] to buy bargain tropical goods!".to_string()
         } else {
             format!("In Hold: {}", hold_parts.join("   |   "))
         };
@@ -1070,11 +1072,11 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
         ..default()
     })
     .with_children(|list| {
-        // TOP UTILITY ROW: HULL REPAIR + CANNON BATTERY UPGRADE
+        // TOP UTILITY ROW: HULL REPAIR + CANNON UPGRADE + QUARTERMASTER AUTO-PILOT
         list.spawn(Node {
             width: Val::Percent(100.0),
             flex_direction: FlexDirection::Row,
-            column_gap: Val::Px(10.0),
+            column_gap: Val::Px(8.0),
             ..default()
         })
         .with_children(|top_row| {
@@ -1085,11 +1087,11 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
             top_row
                 .spawn((
                     Node {
-                        width: Val::Percent(48.0),
+                        width: Val::Percent(32.5),
                         flex_direction: FlexDirection::Row,
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::SpaceBetween,
-                        padding: UiRect::all(Val::Px(11.0)),
+                        padding: UiRect::all(Val::Px(10.0)),
                         border: UiRect::all(Val::Px(1.5)),
                         border_radius: BorderRadius::all(Val::Px(10.0)),
                         ..default()
@@ -1110,24 +1112,24 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
                     .with_children(|info| {
                         info.spawn((
                             Text::new(format!(
-                                "Hull Condition: {:.0} / {:.0} HP",
+                                "Hull: {:.0}/{:.0} HP",
                                 economy.hull_hp,
                                 economy.max_hull_hp()
                             )),
                             TextFont {
-                                font_size: FontSize::Px(13.5),
+                                font_size: FontSize::Px(12.5),
                                 ..default()
                             },
                             TextColor(cream),
                         ));
                         info.spawn((
                             Text::new(if needs_repair {
-                                format!("Patch cannon damage (${})", repair_cost)
+                                format!("Repair (${})", repair_cost)
                             } else {
-                                "Ship-shape & seaworthy!".to_string()
+                                "Ship-shape!".to_string()
                             }),
                             TextFont {
-                                font_size: FontSize::Px(11.5),
+                                font_size: FontSize::Px(11.0),
                                 ..default()
                             },
                             TextColor(if needs_repair { gold } else { green }),
@@ -1136,27 +1138,27 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
 
                     let (lbl, bg, hover, tc) = if !needs_repair {
                         (
-                            "Full HP",
+                            "Full",
                             Color::srgba(0.16, 0.24, 0.30, 0.7),
                             Color::srgba(0.16, 0.24, 0.30, 0.7),
                             muted,
                         )
                     } else if can_repair {
                         (
-                            "Repair Hull",
+                            "Repair",
                             Color::srgb(0.14, 0.66, 0.42),
                             Color::srgb(0.20, 0.82, 0.54),
                             cream,
                         )
                     } else {
                         (
-                            "Need Gold",
+                            "Gold",
                             Color::srgba(0.18, 0.24, 0.30, 0.7),
                             Color::srgba(0.18, 0.24, 0.30, 0.7),
                             muted,
                         )
                     };
-                    spawn_action_btn(rc, lbl, UiAction::RepairHull, bg, hover, tc, 12.0, 7.0, 12.5);
+                    spawn_action_btn(rc, lbl, UiAction::RepairHull, bg, hover, tc, 10.0, 6.0, 11.5);
                 });
 
             // Cannon Upgrade Card
@@ -1165,11 +1167,11 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
             top_row
                 .spawn((
                     Node {
-                        width: Val::Percent(52.0),
+                        width: Val::Percent(34.5),
                         flex_direction: FlexDirection::Row,
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::SpaceBetween,
-                        padding: UiRect::all(Val::Px(11.0)),
+                        padding: UiRect::all(Val::Px(10.0)),
                         border: UiRect::all(Val::Px(1.5)),
                         border_radius: BorderRadius::all(Val::Px(10.0)),
                         ..default()
@@ -1185,21 +1187,21 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
                     })
                     .with_children(|info| {
                         info.spawn((
-                            Text::new(format!("Cannons: {}", economy.cannon_name())),
+                            Text::new(format!("Guns: Lvl {}", economy.cannon_level)),
                             TextFont {
-                                font_size: FontSize::Px(13.5),
+                                font_size: FontSize::Px(12.5),
                                 ..default()
                             },
                             TextColor(cream),
                         ));
                         let sub = match next_cannon {
-                            Some((name, cost)) => format!("Next: {} (${})", name, cost),
-                            None => "Max firepower! Pirates beware!".to_string(),
+                            Some((_, cost)) => format!("Next: x{} (${})", economy.cannon_level + 1, cost),
+                            None => "Max 4-gun!".to_string(),
                         };
                         info.spawn((
                             Text::new(sub),
                             TextFont {
-                                font_size: FontSize::Px(11.5),
+                                font_size: FontSize::Px(11.0),
                                 ..default()
                             },
                             TextColor(gold),
@@ -1208,19 +1210,19 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
 
                     let (lbl, bg, hover, tc) = match next_cannon {
                         None => (
-                            "MAXED",
+                            "MAX",
                             Color::srgb(0.95, 0.78, 0.22),
                             Color::srgb(0.95, 0.78, 0.22),
                             Color::srgb(0.06, 0.05, 0.02),
                         ),
                         Some(_) if can_upg_cannon => (
-                            "Upgrade Guns",
+                            "Upgrade",
                             Color::srgb(0.84, 0.36, 0.20),
                             Color::srgb(0.96, 0.46, 0.26),
                             cream,
                         ),
                         Some(_) => (
-                            "Need Gold",
+                            "Gold",
                             Color::srgba(0.18, 0.24, 0.30, 0.7),
                             Color::srgba(0.18, 0.24, 0.30, 0.7),
                             muted,
@@ -1233,9 +1235,91 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
                         bg,
                         hover,
                         tc,
-                        12.0,
-                        7.0,
-                        12.5,
+                        10.0,
+                        6.0,
+                        11.5,
+                    );
+                });
+
+            // Quartermaster Auto-Pilot Crew Upgrade Card
+            let has_qm = economy.has_quartermaster;
+            let can_hire_qm = !has_qm && economy.money >= PlayerEconomy::QUARTERMASTER_COST;
+            top_row
+                .spawn((
+                    Node {
+                        width: Val::Percent(33.0),
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        padding: UiRect::all(Val::Px(10.0)),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(10.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.04, 0.19, 0.28, 0.90)),
+                    BorderColor::all(if has_qm { aqua } else { gold }),
+                ))
+                .with_children(|qm| {
+                    qm.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(2.0),
+                        ..default()
+                    })
+                    .with_children(|info| {
+                        info.spawn((
+                            Text::new("Quartermaster"),
+                            TextFont {
+                                font_size: FontSize::Px(12.5),
+                                ..default()
+                            },
+                            TextColor(cream),
+                        ));
+                        info.spawn((
+                            Text::new(if has_qm {
+                                "Auto-Pilot [P] Ready!".to_string()
+                            } else {
+                                format!("Auto-Pilot (${})", PlayerEconomy::QUARTERMASTER_COST)
+                            }),
+                            TextFont {
+                                font_size: FontSize::Px(11.0),
+                                ..default()
+                            },
+                            TextColor(if has_qm { aqua } else { gold }),
+                        ));
+                    });
+
+                    let (lbl, bg, hover, tc) = if has_qm {
+                        (
+                            "ABOARD",
+                            Color::srgb(0.14, 0.72, 0.68),
+                            Color::srgb(0.14, 0.72, 0.68),
+                            Color::srgb(0.02, 0.08, 0.10),
+                        )
+                    } else if can_hire_qm {
+                        (
+                            "Hire",
+                            Color::srgb(0.14, 0.64, 0.78),
+                            Color::srgb(0.20, 0.78, 0.92),
+                            cream,
+                        )
+                    } else {
+                        (
+                            "Gold",
+                            Color::srgba(0.18, 0.24, 0.30, 0.7),
+                            Color::srgba(0.18, 0.24, 0.30, 0.7),
+                            muted,
+                        )
+                    };
+                    spawn_action_btn(
+                        qm,
+                        lbl,
+                        UiAction::HireQuartermaster,
+                        bg,
+                        hover,
+                        tc,
+                        10.0,
+                        6.0,
+                        11.5,
                     );
                 });
         });
@@ -1534,6 +1618,54 @@ fn on_ui_action_click(
                 ui_state.dirty = true;
             }
         },
+        UiAction::HireQuartermaster => match economy.hire_quartermaster() {
+            Ok(()) => {
+                sfx.write(SfxEvent::Upgrade);
+                ui_state.status_line =
+                    "Quartermaster hired! Press [P] or click Auto-Pilot to sail hands-free!"
+                        .to_string();
+                voyage.show_toast(
+                    "Quartermaster Aboard! Auto-Pilot Unlocked",
+                    "Set any destination & press [P] to steer automatically around islands!",
+                    4.8,
+                );
+                ui_state.dirty = true;
+            }
+            Err(msg) => {
+                ui_state.status_line = msg.to_string();
+                ui_state.dirty = true;
+            }
+        },
+        UiAction::ToggleAutopilot => {
+            if ui_state.is_docked() {
+                ui_state.close_modal();
+            }
+            if !economy.has_quartermaster {
+                voyage.show_toast(
+                    "Auto-Pilot Locked",
+                    "Hire a Quartermaster ($350) in any town's Shipyard tab!",
+                    3.8,
+                );
+            } else if let Some(dest_id) = voyage.destination_island {
+                economy.autopilot_engaged = !economy.autopilot_engaged;
+                if economy.autopilot_engaged {
+                    let name = archipelago.islands[dest_id].name;
+                    voyage.show_toast(
+                        format!("Quartermaster Auto-Pilot: ON -> {}", name),
+                        "Steering smoothly toward harbor — press [P] or WASD to resume manual helm",
+                        3.5,
+                    );
+                } else {
+                    voyage.show_toast("Auto-Pilot Disengaged", "You have the helm, Captain!", 2.2);
+                }
+            } else {
+                voyage.show_toast(
+                    "No Destination Set",
+                    "Click an island on the minimap or press [M] to choose a port!",
+                    3.2,
+                );
+            }
+        }
         UiAction::SetDestination(island_id) => {
             voyage.destination_island = Some(island_id);
             let name = archipelago.islands[island_id].name;

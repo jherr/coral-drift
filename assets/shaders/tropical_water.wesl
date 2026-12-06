@@ -10,8 +10,10 @@ struct WaterUniform {
     time_wind: vec4<f32>,
     // xy = boat world XZ, z = boat heading rad, w = boat speed
     boat_info: vec4<f32>,
-    // xyz = sun direction (toward sun), w = unused
+    // xyz = sun/moon direction (toward light), w = daylight factor (0.18 night .. 1.0 noon)
     sun_dir: vec4<f32>,
+    // rgb = linear sun/moon specular tint, w = sunset warmth (0..1)
+    sun_color: vec4<f32>,
     // rgb = horizon/sky color
     sky_color: vec4<f32>,
     // xy = island center XZ, z = land_radius, w = shallow_radius
@@ -163,59 +165,68 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         )
     );
 
-    // 3. Crystal-blue tropical water palette (linear RGB for Bevy PBR pipeline!)
+    // 3. Crystal-blue tropical water palette modulated cleanly by Time of Day!
+    let daylight = clamp(water.sun_dir.w, 0.15, 1.0);
+    let night_factor = clamp((0.55 - daylight) / 0.37, 0.0, 1.0);
+    let sunset_warmth = clamp(water.sun_color.w, 0.0, 1.0);
+
     let sandy_shoal = vec3<f32>(0.24, 0.88, 0.80);   // Luminous shallow aquamarine
     let turquoise   = vec3<f32>(0.02, 0.64, 0.74);   // Bright tropical reef turquoise
     let cerulean    = vec3<f32>(0.01, 0.34, 0.66);   // Crystal mid-sea blue
     let deep_azure  = vec3<f32>(0.005, 0.16, 0.44);  // Rich open tropical ocean
 
-    // Subtle organic depth undulation in open ocean
     let ocean_var = clamp(0.5 + rn3 * 0.5 + wp.y * 0.35, 0.0, 1.0);
     var water_col = mix(deep_azure, cerulean, ocean_var * 0.75 + 0.15);
 
-    // Blend shallow turquoise and radiant sandy shoals near islands
     let mid_shallow = smoothstep(0.05, 0.68, shallow_factor);
     let ultra_shallow = smoothstep(0.62, 0.98, shallow_factor);
     water_col = mix(water_col, turquoise, mid_shallow);
     water_col = mix(water_col, sandy_shoal, ultra_shallow * 0.85);
 
-    // 4. Shimmering tropical caustics (vivid in shallow reefs, subtle glint in deeper sea)
+    // Dim base ocean gracefully at night, while adding magical bioluminescent reef glow in shallows!
+    let brightness = mix(0.24, 1.0, daylight);
+    water_col *= brightness;
+    water_col += vec3<f32>(0.04, 0.38, 0.44) * shallow_factor * night_factor * 0.75;
+
+    // 4. Shimmering tropical caustics (vivid in shallow reefs, softly glowing at night!)
     let c1 = caustic_pattern(p, t);
     let c2 = caustic_pattern(p * 1.45 + vec2<f32>(17.3, -9.1), t * 1.25);
     let caustics = clamp(c1 * 0.7 + c2 * 0.45, 0.0, 1.0);
-    let caustic_strength = mix(0.11, 0.46, shallow_factor);
-    let caustic_tint = mix(vec3<f32>(0.18, 0.82, 0.96), vec3<f32>(0.70, 0.98, 0.95), shallow_factor);
+    let caustic_strength = mix(0.11, 0.46, shallow_factor) * mix(0.45, 1.0, daylight);
+    let caustic_tint = mix(
+        mix(vec3<f32>(0.18, 0.82, 0.96), vec3<f32>(0.70, 0.98, 0.95), shallow_factor),
+        vec3<f32>(1.0, 0.72, 0.38),
+        sunset_warmth * 0.55
+    );
     water_col += caustic_tint * caustics * caustic_strength;
 
-    // 5. Subsurface tropical crest glow (sunlight shining through wave crests)
+    // 5. Subsurface tropical crest glow (turquoise by day, warm amber-gold at sunset!)
     let sun_dir = normalize(water.sun_dir.xyz);
     let view_dir = normalize(view.world_position.xyz - wp);
-    let crest_glow = smoothstep(0.05, 0.42, wp.y) * 0.20;
-    water_col += vec3<f32>(0.05, 0.65, 0.75) * crest_glow;
+    let crest_glow = smoothstep(0.05, 0.42, wp.y) * 0.22 * mix(0.3, 1.0, daylight);
+    let crest_tint = mix(vec3<f32>(0.05, 0.65, 0.75), vec3<f32>(0.95, 0.48, 0.16), sunset_warmth * 0.75);
+    water_col += crest_tint * crest_glow;
 
-    // 6. Specular sunlight sparkle & Fresnel sky reflection
+    // 6. Specular sunlight/sunset/moonlight sparkle & Fresnel sky reflection
     let half_vec = normalize(sun_dir + view_dir);
     let n_dot_h = max(dot(normal, half_vec), 0.0);
-    let spec_broad = pow(n_dot_h, 48.0) * 0.45;
-    let spec_glint = pow(n_dot_h, 240.0) * 1.65;
+    let spec_broad = pow(n_dot_h, mix(48.0, 22.0, sunset_warmth)) * (0.48 + sunset_warmth * 0.65);
+    let spec_glint = pow(n_dot_h, mix(240.0, 140.0, sunset_warmth)) * (1.65 + sunset_warmth * 1.15);
 
     let n_dot_v = max(dot(normal, view_dir), 0.0);
-    let fresnel = pow(1.0 - n_dot_v, 3.2);
-    let sky_reflect = vec3<f32>(0.36, 0.78, 0.98);
-    water_col = mix(water_col, sky_reflect, fresnel * 0.42);
-    water_col += vec3<f32>(1.0, 0.97, 0.86) * (spec_broad + spec_glint);
+    let fresnel = pow(1.0 - n_dot_v, 3.0);
+    let sky_reflect = mix(water.sky_color.rgb, vec3<f32>(1.0, 0.58, 0.28), sunset_warmth * 0.35);
+    water_col = mix(water_col, sky_reflect, fresnel * (0.44 + sunset_warmth * 0.24));
+    water_col += water.sun_color.rgb * (spec_broad + spec_glint);
 
     // 7. Animated white shoreline surf foam lapping around every island
     let foam_noise = value_noise(p * 0.55 - wind_dir * t * 0.4) * 0.65 + value_noise(p * 1.3 + t * 0.35) * 0.35;
-    // Inner beach surf line
     let inner_foam = 1.0 - smoothstep(-0.6, 1.6 + foam_noise * 1.1, min_shore_dist);
-    // Animated rolling surf wave ring moving gently onto the beach
     let wave_ring_phase = sin(min_shore_dist * 1.9 - t * 2.5 + foam_noise * 2.8);
     let outer_ring = smoothstep(0.62, 0.92, wave_ring_phase)
         * smoothstep(7.2, 1.2, min_shore_dist)
         * smoothstep(-0.8, 0.4, min_shore_dist);
 
-    // Subtle open-ocean whitecap sparkles on big crests
     let whitecap = smoothstep(0.32, 0.46, wp.y + rn1 * 0.12) * 0.25;
 
     // 8. Soft boat-hull foam collar & bow froth
@@ -227,7 +238,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         * clamp(0.28 + boat_speed * 0.06, 0.28, 0.85);
 
     let total_foam = clamp(inner_foam * 0.92 + outer_ring * 0.62 + whitecap + boat_foam * 0.7, 0.0, 1.0);
-    let foam_color = vec3<f32>(0.93, 0.98, 1.0);
+    let foam_color = mix(
+        mix(vec3<f32>(0.93, 0.98, 1.0), vec3<f32>(1.0, 0.84, 0.68), sunset_warmth * 0.65),
+        vec3<f32>(0.42, 0.68, 0.82),
+        night_factor * 0.65
+    );
     water_col = mix(water_col, foam_color, total_foam);
 
     // 9. Atmospheric tropical horizon fade

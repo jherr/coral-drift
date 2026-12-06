@@ -696,8 +696,40 @@ fn boat_controls_and_physics(
             ui_state.close_modal();
         } else if let Some(isl_id) = ui_state.nearby_island {
             boat.sail_level = 0.0;
+            economy.autopilot_engaged = false;
             sfx.write(SfxEvent::HarborBell);
             ui_state.open_dock(isl_id, DockTab::Market);
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyP) && !ui_state.is_docked() {
+        if !economy.has_quartermaster {
+            voyage.show_toast(
+                "Auto-Pilot Locked",
+                "Hire a Quartermaster ($350) in any town's Shipyard tab!",
+                3.8,
+            );
+        } else if voyage.destination_island.is_none() {
+            voyage.show_toast(
+                "No Destination Set",
+                "Click any island on the minimap or press [M] to set a route!",
+                3.5,
+            );
+        } else {
+            economy.autopilot_engaged = !economy.autopilot_engaged;
+            if economy.autopilot_engaged {
+                let name = archipelago.islands[voyage.destination_island.unwrap()].name;
+                voyage.show_toast(
+                    format!("Quartermaster Auto-Pilot: ON -> {}", name),
+                    "Steer manually or press [P] anytime to take back the helm",
+                    3.2,
+                );
+            } else {
+                voyage.show_toast(
+                    "Auto-Pilot Disengaged",
+                    "You have the helm, Captain!",
+                    2.2,
+                );
+            }
         }
     }
     if keys.just_pressed(KeyCode::Tab) {
@@ -720,6 +752,21 @@ fn boat_controls_and_physics(
     // Sailing inputs are paused while docked in town (or viewing the full-screen ledger)
     let controls_active = !ui_state.is_docked();
 
+    let manual_input = controls_active
+        && (keys.pressed(KeyCode::KeyA)
+            || keys.pressed(KeyCode::ArrowLeft)
+            || keys.pressed(KeyCode::KeyD)
+            || keys.pressed(KeyCode::ArrowRight)
+            || keys.pressed(KeyCode::KeyW)
+            || keys.pressed(KeyCode::ArrowUp)
+            || keys.pressed(KeyCode::KeyS)
+            || keys.pressed(KeyCode::ArrowDown)
+            || keys.just_pressed(KeyCode::Space));
+
+    if manual_input && economy.autopilot_engaged {
+        economy.autopilot_engaged = false;
+    }
+
     if controls_active && keys.just_pressed(KeyCode::Space) {
         if boat.sail_level > 0.25 {
             boat.sail_level = 0.0;
@@ -731,24 +778,85 @@ fn boat_controls_and_physics(
     let mut steer = 0.0;
     let mut reverse_paddle = false;
     if controls_active {
-        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
-            steer -= 1.0;
-        }
-        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
-            steer += 1.0;
-        }
-        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
-            boat.sail_level = (boat.sail_level + dt * 0.95).clamp(0.0, 1.0);
-        }
-        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
-            if boat.sail_level > 0.01 {
-                boat.sail_level = (boat.sail_level - dt * 1.15).clamp(0.0, 1.0);
+        if economy.autopilot_engaged && economy.has_quartermaster {
+            if let Some(dest_id) = voyage.destination_island {
+                let cur_xz = Vec2::new(transform.translation.x, transform.translation.z);
+                let target_island = &archipelago.islands[dest_id];
+                let harbor_xz = target_island.harbor_zone_center();
+                let to_goal = harbor_xz - cur_xz;
+                let dist = to_goal.length();
+
+                if dist < 17.5 {
+                    // Arrived neatly at destination harbor!
+                    boat.sail_level = 0.0;
+                    economy.autopilot_engaged = false;
+                    sfx.write(SfxEvent::HarborBell);
+                    voyage.show_toast(
+                        format!("Quartermaster: Arrived at {}!", target_island.name),
+                        "Anchors dropped - press [F] to Dock & Trade",
+                        4.2,
+                    );
+                } else {
+                    // Desired bearing with smooth island coastline obstacle avoidance!
+                    let mut desired_dir = to_goal / dist;
+                    for isl in &archipelago.islands {
+                        if isl.id == dest_id && dist < 44.0 {
+                            continue;
+                        }
+                        let to_isl = isl.position - cur_xz;
+                        let d_isl = to_isl.length();
+                        let safe_r = isl.land_radius + 17.0;
+                        if d_isl < safe_r + 22.0 && d_isl > 0.1 {
+                            let away = -to_isl / d_isl;
+                            let forward_dot = desired_dir.dot(to_isl / d_isl);
+                            if forward_dot > -0.15 {
+                                let strength =
+                                    ((safe_r + 22.0 - d_isl) / 26.0).clamp(0.0, 1.8);
+                                // Pick tangent direction that keeps momentum toward goal
+                                let tangent_l = Vec2::new(-away.y, away.x);
+                                let tangent_r = Vec2::new(away.y, -away.x);
+                                let tangent = if tangent_l.dot(desired_dir) >= tangent_r.dot(desired_dir) {
+                                    tangent_l
+                                } else {
+                                    tangent_r
+                                };
+                                desired_dir = (desired_dir + (away * 0.75 + tangent * 1.15) * strength)
+                                    .normalize_or_zero();
+                            }
+                        }
+                    }
+
+                    let desired_heading = desired_dir.y.atan2(desired_dir.x);
+                    let diff = angle_diff(boat.heading, desired_heading);
+                    steer = (diff * 2.1).clamp(-1.0, 1.0);
+
+                    let target_sail = if dist < 30.0 { 0.48 } else { 1.0 };
+                    boat.sail_level += (target_sail - boat.sail_level) * (dt * 2.8).min(1.0);
+                }
             } else {
-                reverse_paddle = true;
+                economy.autopilot_engaged = false;
+            }
+        } else {
+            if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+                steer -= 1.0;
+            }
+            if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+                steer += 1.0;
+            }
+            if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+                boat.sail_level = (boat.sail_level + dt * 0.95).clamp(0.0, 1.0);
+            }
+            if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+                if boat.sail_level > 0.01 {
+                    boat.sail_level = (boat.sail_level - dt * 1.15).clamp(0.0, 1.0);
+                } else {
+                    reverse_paddle = true;
+                }
             }
         }
     } else {
         boat.sail_level = 0.0;
+        economy.autopilot_engaged = false;
     }
 
     let ship_speed_mult = economy.current_ship.speed_multiplier();
@@ -883,7 +991,7 @@ fn boat_controls_and_physics(
         } else {
             voyage.show_toast(
                 format!("Discovered {}! (+$100 Bonus)", isl.name),
-                format!("{} — Press [F] to Dock & Trade", isl.subtitle),
+                format!("{} - Press [F] to Dock & Trade", isl.subtitle),
                 5.0,
             );
         }

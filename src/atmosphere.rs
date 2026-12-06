@@ -17,6 +17,7 @@ impl Plugin for AtmospherePlugin {
                     update_wind_streaks,
                     update_seagulls,
                     update_clouds,
+                    update_dolphins,
                 ),
             );
     }
@@ -67,6 +68,22 @@ struct SkyCloud {
     pos_xz: Vec2,
     altitude: f32,
     speed: f32,
+}
+
+#[derive(Component)]
+struct Dolphin {
+    pod_center: Vec2,
+    orbit_radius: f32,
+    orbit_angle: f32,
+    angular_speed: f32,
+    leap_phase: f32,
+    leap_period: f32,
+    radial_offset: f32,
+}
+
+#[derive(Component)]
+struct DolphinSplashRing {
+    dolphin_idx: usize,
 }
 
 const WAKE_POOL_SIZE: usize = 120;
@@ -218,6 +235,124 @@ fn spawn_atmosphere_entities(
                     ));
                 }
             });
+    }
+
+    // 5. Playful leaping tropical dolphin pods!
+    let dolphin_body_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.32, 0.56, 0.72),
+        metallic: 0.12,
+        perceptual_roughness: 0.22,
+        ..default()
+    });
+    let dolphin_belly_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.84, 0.91, 0.96),
+        perceptual_roughness: 0.30,
+        ..default()
+    });
+    let splash_ring_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.95, 0.99, 1.0, 0.65),
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        ..default()
+    });
+
+    let d_body_mesh = meshes.add(Capsule3d::new(0.42, 1.85));
+    let d_snout_mesh = meshes.add(Cone::new(0.24, 0.75));
+    let d_fin_mesh = meshes.add(Cuboid::new(0.55, 0.52, 0.10));
+    let d_flipper_mesh = meshes.add(Cuboid::new(0.36, 0.08, 0.65));
+    let d_fluke_mesh = meshes.add(Cuboid::new(0.42, 0.09, 1.15));
+    let d_splash_mesh = meshes.add(Torus::new(0.85, 1.22));
+
+    // 6 scenic pods (2 dolphins each = 12 leaping dolphins across the turquoise sea!)
+    let pod_centers = [
+        (Vec2::new(42.0, -14.0), 14.0),   // Right near Palm Haven -> Coral Atoll!
+        (Vec2::new(-52.0, -28.0), 16.0),  // Toward Lighthouse Key
+        (Vec2::new(38.0, 56.0), 15.0),    // Emerald Cove channel
+        (Vec2::new(-64.0, 48.0), 16.0),   // Starfish Shoal lagoon
+        (Vec2::new(155.0, 8.0), 18.0),    // Coral Atoll -> Tiki Ridge
+        (Vec2::new(14.0, -112.0), 18.0),  // Northern Volcano channel
+    ];
+
+    let mut d_idx = 0usize;
+    for (pod_i, &(center, radius)) in pod_centers.iter().enumerate() {
+        for member in 0..2 {
+            let phase_off = pod_i as f32 * 1.1 + member as f32 * 0.42;
+            let orbit_ang = pod_i as f32 * 1.3 + member as f32 * 0.24;
+            let radial_offset = if member == 0 { -1.8 } else { 1.8 };
+            let cur_r = radius + radial_offset;
+            let sx = center.x + orbit_ang.cos() * cur_r;
+            let sz = center.y + orbit_ang.sin() * cur_r;
+
+            commands
+                .spawn((
+                    Dolphin {
+                        pod_center: center,
+                        orbit_radius: radius,
+                        orbit_angle: orbit_ang,
+                        angular_speed: 0.46 + (pod_i % 2) as f32 * 0.06,
+                        leap_phase: phase_off,
+                        leap_period: 3.1,
+                        radial_offset,
+                    },
+                    Transform::from_xyz(sx, -1.0, sz),
+                    Visibility::default(),
+                ))
+                .with_children(|d| {
+                    // Sleek arched body (oriented along +X forward)
+                    d.spawn((
+                        Mesh3d(d_body_mesh.clone()),
+                        MeshMaterial3d(dolphin_body_mat.clone()),
+                        Transform::from_rotation(Quat::from_rotation_z(FRAC_PI_2)),
+                    ));
+                    // Light silver belly
+                    d.spawn((
+                        Mesh3d(d_body_mesh.clone()),
+                        MeshMaterial3d(dolphin_belly_mat.clone()),
+                        Transform::from_xyz(0.0, -0.14, 0.0)
+                            .with_rotation(Quat::from_rotation_z(FRAC_PI_2))
+                            .with_scale(Vec3::new(0.84, 0.88, 0.84)),
+                    ));
+                    // Snout
+                    d.spawn((
+                        Mesh3d(d_snout_mesh.clone()),
+                        MeshMaterial3d(dolphin_body_mat.clone()),
+                        Transform::from_xyz(1.42, -0.04, 0.0)
+                            .with_rotation(Quat::from_rotation_z(-FRAC_PI_2)),
+                    ));
+                    // Dorsal fin
+                    d.spawn((
+                        Mesh3d(d_fin_mesh.clone()),
+                        MeshMaterial3d(dolphin_body_mat.clone()),
+                        Transform::from_xyz(-0.08, 0.52, 0.0)
+                            .with_rotation(Quat::from_rotation_z(0.42)),
+                    ));
+                    // Side flippers
+                    for &side in &[-1.0_f32, 1.0_f32] {
+                        d.spawn((
+                            Mesh3d(d_flipper_mesh.clone()),
+                            MeshMaterial3d(dolphin_body_mat.clone()),
+                            Transform::from_xyz(0.25, -0.18, side * 0.46)
+                                .with_rotation(Quat::from_rotation_y(side * -0.35)),
+                        ));
+                    }
+                    // Tail flukes
+                    d.spawn((
+                        Mesh3d(d_fluke_mesh.clone()),
+                        MeshMaterial3d(dolphin_body_mat.clone()),
+                        Transform::from_xyz(-1.42, 0.02, 0.0),
+                    ));
+                });
+
+            commands.spawn((
+                DolphinSplashRing { dolphin_idx: d_idx },
+                Mesh3d(d_splash_mesh.clone()),
+                MeshMaterial3d(splash_ring_mat.clone()),
+                Transform::from_xyz(sx, 0.0, sz),
+                Visibility::Hidden,
+            ));
+
+            d_idx += 1;
+        }
     }
 }
 
@@ -413,5 +548,68 @@ fn update_clouds(
             cloud.pos_xz.y += limit * 2.0;
         }
         tf.translation = Vec3::new(cloud.pos_xz.x, cloud.altitude, cloud.pos_xz.y);
+    }
+}
+
+fn update_dolphins(
+    time: Res<Time>,
+    wind: Res<Wind>,
+    mut dolphin_q: Query<(&mut Dolphin, &mut Transform), Without<DolphinSplashRing>>,
+    mut splash_q: Query<(&DolphinSplashRing, &mut Transform, &mut Visibility), Without<Dolphin>>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    let t = time.elapsed_secs();
+    let wdir = wind.dir();
+
+    let mut splash_states: Vec<(Vec2, f32, f32, bool)> = Vec::new();
+
+    for (mut d, mut tf) in &mut dolphin_q {
+        d.orbit_angle = (d.orbit_angle + d.angular_speed * dt) % TAU;
+        let cur_r = d.orbit_radius + d.radial_offset;
+        let x = d.pod_center.x + d.orbit_angle.cos() * cur_r;
+        let z = d.pod_center.y + d.orbit_angle.sin() * cur_r;
+        let heading = d.orbit_angle + FRAC_PI_2;
+        let wy = ocean_wave_height(x, z, t, wdir);
+
+        // Cyclic leap: 0.0..0.52 = graceful airborne leap arc; 0.52..1.0 = underwater swim!
+        let cycle = ((t + d.leap_phase) % d.leap_period) / d.leap_period;
+        let (y_off, pitch, splash_prog, show_splash) = if cycle < 0.52 {
+            let u = cycle / 0.52; // 0..1 across the leap
+            let arc = (u * std::f32::consts::PI).sin();
+            let y = -0.7 + arc * 4.1;
+            // Nose pitches up on breach (+0.85 rad), levels at apex, dives nose-down (-0.85 rad)
+            let p = (u * std::f32::consts::PI).cos() * 0.88;
+            // Splash ring expands right at breach (u < 0.25) and entry (u > 0.78)
+            if u < 0.25 {
+                (y, p, u / 0.25, true)
+            } else if u > 0.78 {
+                (y, p, (u - 0.78) / 0.22, true)
+            } else {
+                (y, p, 0.0, false)
+            }
+        } else {
+            // Cruising smoothly just below the translucent turquoise surface
+            let sub_u = (cycle - 0.52) / 0.48;
+            let y = -0.8 - (sub_u * std::f32::consts::PI).sin() * 1.4;
+            let p = -(sub_u * std::f32::consts::PI).cos() * 0.22;
+            (y, p, 0.0, false)
+        };
+
+        tf.translation = Vec3::new(x, wy + y_off, z);
+        tf.rotation = Quat::from_rotation_y(-heading) * Quat::from_rotation_z(pitch);
+        splash_states.push((Vec2::new(x, z), wy, splash_prog, show_splash));
+    }
+
+    for (ring, mut stf, mut vis) in &mut splash_q {
+        if let Some(&(pos, wy, prog, show)) = splash_states.get(ring.dolphin_idx) {
+            if show {
+                *vis = Visibility::Visible;
+                stf.translation = Vec3::new(pos.x, wy + 0.14, pos.y);
+                let sc = 0.55 + prog * 1.45;
+                stf.scale = Vec3::new(sc, 1.0, sc);
+            } else {
+                *vis = Visibility::Hidden;
+            }
+        }
     }
 }

@@ -185,6 +185,9 @@ pub struct PlayerEconomy {
     pub hull_hp: f32,
     /// Cannon battery tier: 1..=4
     pub cannon_level: u32,
+    /// Quartermaster Auto-Pilot crew upgrade ($350 at any Shipyard)
+    pub has_quartermaster: bool,
+    pub autopilot_engaged: bool,
     pub pirates_sunk: u32,
     pub trades_completed: u32,
     pub total_profit: i32,
@@ -202,6 +205,8 @@ impl Default for PlayerEconomy {
             owned_ships: [true, false, false, false],
             hull_hp: ShipTier::CoconutSkiff.max_hull_hp(),
             cannon_level: 1,
+            has_quartermaster: false,
+            autopilot_engaged: false,
             pirates_sunk: 0,
             trades_completed: 0,
             total_profit: 0,
@@ -237,15 +242,6 @@ impl PlayerEconomy {
         Ok(cost)
     }
 
-    pub fn cannon_name(&self) -> &'static str {
-        match self.cannon_level {
-            1 => "Deck Swivel (1-gun)",
-            2 => "Bronze Broadsides (2-gun)",
-            3 => "Iron Culverins (3-gun)",
-            _ => "Royal Gold Cannons (4-gun)",
-        }
-    }
-
     pub fn next_cannon_info(&self) -> Option<(&'static str, u32)> {
         match self.cannon_level {
             1 => Some(("Bronze Broadsides (2-gun volley)", 300)),
@@ -275,6 +271,20 @@ impl PlayerEconomy {
             3 => 1.20,
             _ => 1.05,
         }
+    }
+
+    pub const QUARTERMASTER_COST: u32 = 350;
+
+    pub fn hire_quartermaster(&mut self) -> Result<(), &'static str> {
+        if self.has_quartermaster {
+            return Err("Your Quartermaster is already aboard! Press [P] at sea for Auto-Pilot.");
+        }
+        if self.money < Self::QUARTERMASTER_COST {
+            return Err("Not enough gold to hire a Quartermaster ($350)!");
+        }
+        self.money -= Self::QUARTERMASTER_COST;
+        self.has_quartermaster = true;
+        Ok(())
     }
 
     pub fn upgrade_cannons(&mut self) -> Result<&'static str, &'static str> {

@@ -392,7 +392,7 @@ fn spawn_archipelago(
     let dock_deck_mesh = meshes.add(Cuboid::new(9.2, 0.28, 3.2));
     let pole_mesh = meshes.add(Cylinder::new(0.11, 7.0));
     let flag_mesh = meshes.add(Cuboid::new(2.2, 1.15, 0.06));
-    let harbor_ring_mesh = meshes.add(Torus::new(0.35, 7.2));
+    let harbor_ring_mesh = meshes.add(Torus::new(6.5, 7.25));
 
     for island in &archipelago.islands {
         let terrain_mesh = meshes.add(build_island_mesh(island));
@@ -739,7 +739,7 @@ fn spawn_archipelago(
     ];
 
     let pearl_mesh = meshes.add(Sphere::new(1.15));
-    let pearl_ring_mesh = meshes.add(Torus::new(0.16, 2.4));
+    let pearl_ring_mesh = meshes.add(Torus::new(1.95, 2.45));
     let pearl_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(1.0, 0.94, 0.70),
         emissive: LinearRgba::rgb(1.3, 1.05, 0.35),

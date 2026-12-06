@@ -6,7 +6,7 @@ use crate::boat::{Boat, PointOfSail};
 use crate::pirates::{NUM_PIRATES, PirateShip, PirateState, PlayerCannonState};
 use crate::trade::PlayerEconomy;
 use crate::trade_ui::{HoverColor, UiAction};
-use crate::world::{Archipelago, VoyageState, Wind};
+use crate::world::{Archipelago, TimeOfDay, VoyageState, Wind};
 
 pub struct HudPlugin;
 
@@ -58,6 +58,15 @@ struct PointOfSailText;
 
 #[derive(Component)]
 struct AudioStatusText;
+
+#[derive(Component)]
+struct TimeOfDayText;
+
+#[derive(Component)]
+struct AutopilotBtn;
+
+#[derive(Component)]
+struct AutopilotBtnText;
 
 #[derive(Component)]
 struct ToastPanel;
@@ -135,9 +144,9 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
             .with_children(|card| {
                 card.spawn((
                     ShipTitleText,
-                    Text::new("CORAL DRIFT  —  Coconut Skiff"),
+                    Text::new("CORAL DRIFT - Coconut Skiff"),
                     TextFont {
-                        font_size: FontSize::Px(16.0),
+                        font_size: FontSize::Px(15.5),
                         ..default()
                     },
                     TextColor(gold_accent),
@@ -248,35 +257,71 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                     ));
                 });
 
-                // Quick-open Prices & Route Planner button
-                let btn_bg = Color::srgb(0.09, 0.44, 0.58);
-                let btn_hover = Color::srgb(0.14, 0.60, 0.76);
-                card.spawn((
-                    UiAction::OpenLedger,
-                    HoverColor {
-                        normal: btn_bg,
-                        hover: btn_hover,
-                    },
-                    Node {
-                        margin: UiRect::top(Val::Px(4.0)),
-                        padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
-                        border_radius: BorderRadius::all(Val::Px(7.0)),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    },
-                    BackgroundColor(btn_bg),
-                ))
-                .with_children(|b| {
-                    b.spawn((
-                        Text::new("[M] Town Prices & Set Destination"),
-                        TextFont {
-                            font_size: FontSize::Px(12.5),
+                // Quick-action button row: [M] Prices & Routes  +  [P] Auto-Pilot
+                card.spawn(Node {
+                    width: Val::Percent(100.0),
+                    margin: UiRect::top(Val::Px(4.0)),
+                    flex_direction: FlexDirection::Row,
+                    column_gap: Val::Px(6.0),
+                    ..default()
+                })
+                .with_children(|row| {
+                    let btn_bg = Color::srgb(0.09, 0.44, 0.58);
+                    let btn_hover = Color::srgb(0.14, 0.60, 0.76);
+                    row.spawn((
+                        UiAction::OpenLedger,
+                        HoverColor {
+                            normal: btn_bg,
+                            hover: btn_hover,
+                        },
+                        Node {
+                            width: Val::Percent(56.0),
+                            padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)),
+                            border_radius: BorderRadius::all(Val::Px(7.0)),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
                             ..default()
                         },
-                        TextColor(cream_text),
-                        Pickable::IGNORE,
-                    ));
+                        BackgroundColor(btn_bg),
+                    ))
+                    .with_children(|b| {
+                        b.spawn((
+                            Text::new("[M] Prices & Routes"),
+                            TextFont {
+                                font_size: FontSize::Px(12.0),
+                                ..default()
+                            },
+                            TextColor(cream_text),
+                            Pickable::IGNORE,
+                        ));
+                    });
+
+                    let ap_bg = Color::srgba(0.14, 0.24, 0.34, 0.85);
+                    row.spawn((
+                        AutopilotBtn,
+                        UiAction::ToggleAutopilot,
+                        Node {
+                            width: Val::Percent(44.0),
+                            padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)),
+                            border_radius: BorderRadius::all(Val::Px(7.0)),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                        BackgroundColor(ap_bg),
+                    ))
+                    .with_children(|b| {
+                        b.spawn((
+                            AutopilotBtnText,
+                            Text::new("[P] Auto-Pilot"),
+                            TextFont {
+                                font_size: FontSize::Px(12.0),
+                                ..default()
+                            },
+                            TextColor(muted_text),
+                            Pickable::IGNORE,
+                        ));
+                    });
                 });
             });
 
@@ -438,10 +483,20 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                 ));
 
                 wind_box.spawn((
-                    AudioStatusText,
-                    Text::new("Audio: ON [V]"),
+                    TimeOfDayText,
+                    Text::new("Tropical Day [T]"),
                     TextFont {
-                        font_size: FontSize::Px(11.0),
+                        font_size: FontSize::Px(11.5),
+                        ..default()
+                    },
+                    TextColor(gold_accent),
+                ));
+
+                wind_box.spawn((
+                    AudioStatusText,
+                    Text::new("Music [N]  |  SFX [V]"),
+                    TextFont {
+                        font_size: FontSize::Px(10.5),
                         ..default()
                     },
                     TextColor(muted_text),
@@ -592,15 +647,15 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                 ControlsBar,
                 Node {
                     position_type: PositionType::Absolute,
-                    bottom: Val::Px(16.0),
+                    bottom: Val::Px(14.0),
                     left: Val::Percent(50.0),
-                    width: Val::Px(790.0),
+                    width: Val::Px(680.0),
                     margin: UiRect {
-                        left: Val::Px(-395.0),
+                        left: Val::Px(-340.0),
                         ..default()
                     },
                     justify_content: JustifyContent::Center,
-                    padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)),
+                    padding: UiRect::axes(Val::Px(12.0), Val::Px(7.0)),
                     border: UiRect::all(Val::Px(1.0)),
                     border_radius: BorderRadius::all(Val::Px(10.0)),
                     ..default()
@@ -612,10 +667,10 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
             .with_children(|bar| {
                 bar.spawn((
                     Text::new(
-                        "W/S: Sail  |  A/D: Steer  |  Space: Anchor  |  C: Fire Cannons  |  F: Dock  |  M: Prices  |  V: Mute  |  H: Hide",
+                        "W/S: Sail | A/D: Steer | C: Cannons | F: Dock | M: Prices | P: Auto-Pilot | T: Sunset | N: Music | V: Mute",
                     ),
                     TextFont {
-                        font_size: FontSize::Px(11.5),
+                        font_size: FontSize::Px(10.5),
                         ..default()
                     },
                     TextColor(muted_text),
@@ -707,7 +762,7 @@ fn update_hud_voyage_and_wind(
     let boat_xz = Vec2::new(boat_tf.translation.x, boat_tf.translation.z);
 
     if let Ok(mut txt) = title_q.single_mut() {
-        **txt = format!("CORAL DRIFT  —  {}", economy.current_ship.name());
+        **txt = format!("CORAL DRIFT - {}", economy.current_ship.name());
     }
 
     if let Ok(mut txt) = stats_q.single_mut() {
@@ -777,21 +832,39 @@ fn update_hud_combat_and_audio(
     economy: Res<PlayerEconomy>,
     cannon_state: Res<PlayerCannonState>,
     audio: Res<AudioSettings>,
+    tod: Res<TimeOfDay>,
     mut hull_txt_q: Query<
         (&mut Text, &mut TextColor),
         (
             With<HullText>,
             Without<CannonStatusText>,
             Without<AudioStatusText>,
+            Without<TimeOfDayText>,
+            Without<AutopilotBtnText>,
         ),
     >,
-    mut hull_bar_q: Query<(&mut Node, &mut BackgroundColor), With<HullBarFill>>,
+    mut hull_bar_q: Query<
+        (&mut Node, &mut BackgroundColor),
+        (With<HullBarFill>, Without<AutopilotBtn>),
+    >,
     mut cannon_txt_q: Query<
         (&mut Text, &mut TextColor),
         (
             With<CannonStatusText>,
             Without<HullText>,
             Without<AudioStatusText>,
+            Without<TimeOfDayText>,
+            Without<AutopilotBtnText>,
+        ),
+    >,
+    mut tod_txt_q: Query<
+        &mut Text,
+        (
+            With<TimeOfDayText>,
+            Without<HullText>,
+            Without<CannonStatusText>,
+            Without<AudioStatusText>,
+            Without<AutopilotBtnText>,
         ),
     >,
     mut audio_txt_q: Query<
@@ -800,6 +873,19 @@ fn update_hud_combat_and_audio(
             With<AudioStatusText>,
             Without<HullText>,
             Without<CannonStatusText>,
+            Without<TimeOfDayText>,
+            Without<AutopilotBtnText>,
+        ),
+    >,
+    mut ap_btn_q: Query<&mut BackgroundColor, (With<AutopilotBtn>, Without<HullBarFill>)>,
+    mut ap_txt_q: Query<
+        (&mut Text, &mut TextColor),
+        (
+            With<AutopilotBtnText>,
+            Without<HullText>,
+            Without<CannonStatusText>,
+            Without<AudioStatusText>,
+            Without<TimeOfDayText>,
         ),
     >,
 ) {
@@ -836,12 +922,40 @@ fn update_hud_combat_and_audio(
         }
     }
 
+    if let Ok(mut txt) = tod_txt_q.single_mut() {
+        **txt = format!("{} [T]", tod.label());
+    }
+
     if let Ok(mut txt) = audio_txt_q.single_mut() {
         **txt = if audio.muted {
             "Audio: MUTED [V]".to_string()
+        } else if audio.music_enabled {
+            "Music: ON [N] | [V]".to_string()
         } else {
-            "Audio: ON [V]".to_string()
+            "Music: OFF [N] | [V]".to_string()
         };
+    }
+
+    if let Ok(mut bg) = ap_btn_q.single_mut() {
+        bg.0 = if economy.autopilot_engaged {
+            Color::srgb(0.14, 0.74, 0.48)
+        } else if economy.has_quartermaster {
+            Color::srgb(0.10, 0.46, 0.56)
+        } else {
+            Color::srgba(0.12, 0.20, 0.28, 0.78)
+        };
+    }
+    if let Ok((mut txt, mut col)) = ap_txt_q.single_mut() {
+        if economy.autopilot_engaged {
+            **txt = "AUTO-PILOT: ON".to_string();
+            col.0 = Color::srgb(0.02, 0.10, 0.08);
+        } else if economy.has_quartermaster {
+            **txt = "[P] Auto-Pilot".to_string();
+            col.0 = Color::srgb(0.96, 0.98, 1.0);
+        } else {
+            **txt = "Auto-Pilot ($350)".to_string();
+            col.0 = Color::srgb(0.64, 0.78, 0.86);
+        }
     }
 }
 

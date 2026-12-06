@@ -198,6 +198,172 @@ impl Wind {
 }
 
 #[derive(Resource)]
+pub struct TimeOfDay {
+    /// Normalized cycle in [0.0, 1.0):
+    /// 0.00 = Tropical Noon, 0.28 = Golden Sunset, 0.52 = Moonlit Night, 0.78 = Sunrise
+    pub phase: f32,
+    pub cycle_seconds: f32,
+}
+
+impl Default for TimeOfDay {
+    fn default() -> Self {
+        Self {
+            phase: 0.03, // Start at radiant tropical noon
+            cycle_seconds: 240.0,
+        }
+    }
+}
+
+impl TimeOfDay {
+    pub fn label(&self) -> &'static str {
+        let p = self.phase.rem_euclid(1.0);
+        if p < 0.20 || p >= 0.88 {
+            "Tropical Day"
+        } else if p < 0.38 {
+            "Golden Sunset"
+        } else if p < 0.70 {
+            "Moonlit Lagoon"
+        } else {
+            "Coral Sunrise"
+        }
+    }
+
+    /// Returns (sun_dir, sun_color_srgb, sun_illuminance, sky_color_srgb, ambient_color_srgb, ambient_brightness, daylight_01)
+    pub fn lighting_palette(&self) -> (Vec3, Color, f32, Color, Color, f32, f32) {
+        let p = self.phase.rem_euclid(1.0);
+
+        // Smooth circular sun elevation: +1 at noon (0.0), 0 at sunset (0.25) / sunrise (0.75), -1 at midnight (0.5)
+        let theta = p * TAU;
+        let elev_raw = theta.cos();
+        let sun_horiz = theta.sin();
+
+        // Keyframe colors (sRGB)
+        let noon_sky = Vec3::new(0.54, 0.86, 0.98);
+        let sunset_sky = Vec3::new(0.98, 0.55, 0.34);
+        let dusk_sky = Vec3::new(0.32, 0.24, 0.48);
+        let night_sky = Vec3::new(0.05, 0.11, 0.24);
+        let dawn_sky = Vec3::new(0.96, 0.64, 0.54);
+
+        let noon_sun = Vec3::new(1.0, 0.97, 0.88);
+        let sunset_sun = Vec3::new(1.0, 0.56, 0.20);
+        let night_moon = Vec3::new(0.56, 0.74, 1.0);
+        let dawn_sun = Vec3::new(1.0, 0.72, 0.44);
+
+        let noon_amb = Vec3::new(0.76, 0.91, 1.0);
+        let sunset_amb = Vec3::new(1.0, 0.64, 0.44);
+        let night_amb = Vec3::new(0.24, 0.42, 0.72);
+        let dawn_amb = Vec3::new(0.96, 0.72, 0.64);
+
+        let (sky_v, sun_v, amb_v, illum, amb_b, daylight) = if p < 0.22 {
+            // Noon -> Late Golden Afternoon
+            let t = smooth_t(0.10, 0.22, p);
+            (
+                noon_sky.lerp(sunset_sky, t * 0.45),
+                noon_sun.lerp(sunset_sun, t * 0.45),
+                noon_amb.lerp(sunset_amb, t * 0.45),
+                16_000.0 - t * 3_200.0,
+                520.0 - t * 60.0,
+                1.0 - t * 0.12,
+            )
+        } else if p < 0.34 {
+            // Golden Sunset peak!
+            let t = smooth_t(0.22, 0.34, p);
+            (
+                noon_sky.lerp(sunset_sky, 0.45).lerp(sunset_sky, t),
+                noon_sun.lerp(sunset_sun, 0.45).lerp(sunset_sun, t),
+                noon_amb.lerp(sunset_amb, 0.45).lerp(sunset_amb, t),
+                12_800.0 - t * 3_400.0,
+                460.0 - t * 90.0,
+                0.88 - t * 0.24,
+            )
+        } else if p < 0.46 {
+            // Sunset -> Dusk -> Moonlit Night
+            let t = smooth_t(0.34, 0.46, p);
+            let sky = if t < 0.5 {
+                sunset_sky.lerp(dusk_sky, t * 2.0)
+            } else {
+                dusk_sky.lerp(night_sky, (t - 0.5) * 2.0)
+            };
+            (
+                sky,
+                sunset_sun.lerp(night_moon, t),
+                sunset_amb.lerp(night_amb, t),
+                9_400.0 - t * 6_400.0,
+                370.0 - t * 170.0,
+                0.64 - t * 0.46,
+            )
+        } else if p < 0.70 {
+            // Moonlit Tropical Lagoon Night
+            (night_sky, night_moon, night_amb, 3_200.0, 210.0, 0.18)
+        } else if p < 0.84 {
+            // Night -> Coral Sunrise
+            let t = smooth_t(0.70, 0.84, p);
+            let sky = if t < 0.45 {
+                night_sky.lerp(dusk_sky, t / 0.45)
+            } else {
+                dusk_sky.lerp(dawn_sky, (t - 0.45) / 0.55)
+            };
+            (
+                sky,
+                night_moon.lerp(dawn_sun, t),
+                night_amb.lerp(dawn_amb, t),
+                3_200.0 + t * 8_800.0,
+                210.0 + t * 230.0,
+                0.18 + t * 0.64,
+            )
+        } else {
+            // Sunrise -> Radiant Tropical Day
+            let t = smooth_t(0.84, 1.0, p);
+            (
+                dawn_sky.lerp(noon_sky, t),
+                dawn_sun.lerp(noon_sun, t),
+                dawn_amb.lerp(noon_amb, t),
+                12_000.0 + t * 4_000.0,
+                440.0 + t * 80.0,
+                0.82 + t * 0.18,
+            )
+        };
+
+        // Keep light vector above horizon (sun during day/sunset, moon during night!)
+        let light_dir = if elev_raw >= -0.05 {
+            let y = (elev_raw * 0.72 + 0.16).clamp(0.14, 0.85);
+            Vec3::new(0.45 + sun_horiz * 0.65, y, 0.35 - sun_horiz * 0.45).normalize()
+        } else {
+            // Soft high tropical moon vector
+            Vec3::new(-0.42, 0.62, -0.45).normalize()
+        };
+
+        (
+            light_dir,
+            Color::srgb(sun_v.x, sun_v.y, sun_v.z),
+            illum,
+            Color::srgb(sky_v.x, sky_v.y, sky_v.z),
+            Color::srgb(amb_v.x, amb_v.y, amb_v.z),
+            amb_b,
+            daylight,
+        )
+    }
+
+    pub fn advance_to_next_phase(&mut self) {
+        let p = self.phase.rem_euclid(1.0);
+        self.phase = if p < 0.22 || p >= 0.88 {
+            0.30 // Jump to Golden Sunset!
+        } else if p < 0.42 {
+            0.55 // Jump to Moonlit Night!
+        } else if p < 0.72 {
+            0.80 // Jump to Coral Sunrise!
+        } else {
+            0.03 // Jump to Tropical Day!
+        };
+    }
+}
+
+fn smooth_t(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[derive(Resource)]
 pub struct VoyageState {
     /// Player-selected destination island waypoint (can be changed anytime in Ledger/Minimap/Tab)
     pub destination_island: Option<usize>,
@@ -270,4 +436,37 @@ pub fn update_wind(time: Res<Time>, mut wind: ResMut<Wind>) {
     let diff = angle_diff(wind.angle, wind.target_angle);
     wind.angle += diff * (dt * 0.18).min(1.0);
     wind.strength = 1.0 + 0.14 * (t * 0.31).sin() + 0.07 * (t * 0.73).cos();
+}
+
+pub fn update_time_of_day(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut tod: ResMut<TimeOfDay>,
+    mut voyage: ResMut<VoyageState>,
+    mut clear_color: ResMut<ClearColor>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+    mut sun_q: Query<(&mut DirectionalLight, &mut Transform)>,
+) {
+    let dt = time.delta_secs();
+    tod.phase = (tod.phase + dt / tod.cycle_seconds) % 1.0;
+
+    if keys.just_pressed(KeyCode::KeyT) {
+        tod.advance_to_next_phase();
+        voyage.show_toast(
+            format!("Time of Day: {}", tod.label()),
+            "Press [T] anytime to cycle Day / Golden Sunset / Moonlit Lagoon / Sunrise",
+            3.2,
+        );
+    }
+
+    let (light_dir, sun_col, illum, sky_col, amb_col, amb_b, _daylight) = tod.lighting_palette();
+    clear_color.0 = sky_col;
+    ambient.color = amb_col;
+    ambient.brightness = amb_b;
+
+    if let Ok((mut light, mut tf)) = sun_q.single_mut() {
+        light.color = sun_col;
+        light.illuminance = illum;
+        *tf = Transform::from_translation(light_dir * 200.0).looking_at(Vec3::ZERO, Vec3::Y);
+    }
 }

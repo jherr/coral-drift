@@ -31,13 +31,20 @@ pub enum SfxEvent {
 #[derive(Resource)]
 pub struct AudioSettings {
     pub muted: bool,
+    pub music_enabled: bool,
 }
 
 impl Default for AudioSettings {
     fn default() -> Self {
-        Self { muted: false }
+        Self {
+            muted: false,
+            music_enabled: true,
+        }
     }
 }
+
+#[derive(Component)]
+struct TropicalMusicAudio;
 
 #[derive(Resource)]
 struct SfxBank {
@@ -351,6 +358,158 @@ fn synth_player_sunk() -> Vec<u8> {
     encode_wav_mono(&out)
 }
 
+/// Synthesizes a cheerful, relaxing 8-bar (32-beat @ 112 BPM) tropical steel-drum & marimba loop!
+fn synth_tropical_music() -> Vec<u8> {
+    let bpm = 112.0_f32;
+    let beat_sec = 60.0 / bpm;
+    let eighth_sec = beat_sec * 0.5;
+    let total_eighths = 64usize; // 8 bars of 4/4 in eighth-note steps
+    let total_sec = total_eighths as f32 * eighth_sec;
+    let n = (SAMPLE_RATE as f32 * total_sec) as usize;
+    let mut buf = vec![0.0_f32; n];
+
+    // Helper: MIDI note number -> frequency Hz
+    let midi_hz = |m: i32| -> f32 { 440.0 * 2.0_f32.powf((m - 69) as f32 / 12.0) };
+
+    // Add a steel-pan / steel-drum note with wrap-around for seamless loop!
+    let add_steel_pan = |buf: &mut [f32], start_step: usize, midi: i32, amp: f32, decay: f32| {
+        let f = midi_hz(midi);
+        let start_idx = ((start_step as f32 * eighth_sec) * SAMPLE_RATE as f32) as usize;
+        let dur_samples = (SAMPLE_RATE as f32 * 0.95) as usize;
+        let len = buf.len();
+        for i in 0..dur_samples {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            let attack = (t / 0.009).min(1.0);
+            let env = attack * (-t * decay).exp();
+            // Steel-pan timbre: bright singing fundamental + prominent octave + warm 3rd harmonic shimmer
+            let s = (TAU * f * t).sin() * 0.56
+                + (TAU * f * 2.0 * t).sin() * 0.32 * (-t * 2.4).exp()
+                + (TAU * f * 2.99 * t).sin() * 0.14 * (-t * 5.2).exp()
+                + (TAU * f * 4.02 * t).sin() * 0.06 * (-t * 14.0).exp();
+            buf[(start_idx + i) % len] += s * env * amp;
+        }
+    };
+
+    // Add a warm rosewood marimba note (hollow fundamental + brief wooden mallet 4th-harmonic knock)
+    let add_marimba = |buf: &mut [f32], start_step: usize, midi: i32, amp: f32, decay: f32| {
+        let f = midi_hz(midi);
+        let start_idx = ((start_step as f32 * eighth_sec) * SAMPLE_RATE as f32) as usize;
+        let dur_samples = (SAMPLE_RATE as f32 * 0.65) as usize;
+        let len = buf.len();
+        for i in 0..dur_samples {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            let attack = (t / 0.005).min(1.0);
+            let env = attack * (-t * decay).exp();
+            let s = (TAU * f * t).sin() * 0.78
+                + (TAU * f * 4.0 * t).sin() * 0.22 * (-t * 32.0).exp();
+            buf[(start_idx + i) % len] += s * env * amp;
+        }
+    };
+
+    // 8-bar progression (each bar = 8 eighth-notes):
+    // Bar 0-1: C maj (60,64,67) | Bar 2-3: F maj (65,69,72) | Bar 4-5: G maj (67,71,74) | Bar 6: Am (69,72,76) | Bar 7: G7 -> C (67,71,74)
+    let bar_chords: [([i32; 3], i32, i32); 8] = [
+        ([60, 64, 67], 48, 55), // C: bass C3 / G3
+        ([60, 64, 67], 48, 55),
+        ([65, 69, 72], 53, 60), // F: bass F3 / C4
+        ([65, 69, 72], 53, 60),
+        ([67, 71, 74], 55, 62), // G: bass G3 / D4
+        ([67, 71, 74], 55, 62),
+        ([69, 72, 76], 57, 64), // Am: bass A3 / E4
+        ([67, 71, 74], 55, 59), // G turnaround
+    ];
+
+    for (bar, &(chord, bass_root, bass_fifth)) in bar_chords.iter().enumerate() {
+        let base = bar * 8;
+        // Warm marimba bass with tropical calypso bounce (beat 1, 2-and, 4)
+        add_marimba(&mut buf, base + 0, bass_root, 0.28, 6.0);
+        add_marimba(&mut buf, base + 3, bass_fifth, 0.24, 6.8);
+        add_marimba(&mut buf, base + 6, bass_root, 0.22, 6.8);
+
+        // Syncopated marimba chord strums on tropical off-beats (steps 2, 5, 7)
+        for &n_midi in &chord {
+            add_marimba(&mut buf, base + 2, n_midi, 0.085, 9.5);
+            add_marimba(&mut buf, base + 5, n_midi, 0.075, 10.0);
+        }
+    }
+
+    // Breezy, memorable syncopated steel-drum lead melody across the 64 eighth-note steps:
+    // (step_idx, midi_note, amp)
+    let melody: &[(usize, i32, f32)] = &[
+        // Bars 0-1 (C major)
+        (0, 76, 0.24),  // E5
+        (2, 79, 0.25),  // G5
+        (3, 81, 0.26),  // A5
+        (5, 79, 0.22),  // G5
+        (6, 76, 0.22),  // E5
+        (8, 72, 0.24),  // C5
+        (10, 74, 0.22), // D5
+        (11, 76, 0.25), // E5
+        (14, 79, 0.24), // G5
+        // Bars 2-3 (F major)
+        (16, 81, 0.26), // A5
+        (18, 84, 0.25), // C6
+        (19, 81, 0.24), // A5
+        (21, 79, 0.22), // G5
+        (22, 77, 0.23), // F5
+        (24, 77, 0.24), // F5
+        (26, 79, 0.23), // G5
+        (27, 81, 0.25), // A5
+        (30, 77, 0.22), // F5
+        // Bars 4-5 (G major)
+        (32, 79, 0.26), // G5
+        (34, 83, 0.25), // B5
+        (35, 86, 0.25), // D6
+        (37, 83, 0.22), // B5
+        (38, 79, 0.23), // G5
+        (40, 79, 0.24), // G5
+        (42, 81, 0.24), // A5
+        (43, 83, 0.25), // B5
+        (46, 79, 0.22), // G5
+        // Bar 6 (A minor)
+        (48, 81, 0.25), // A5
+        (50, 84, 0.26), // C6
+        (51, 81, 0.24), // A5
+        (53, 79, 0.23), // G5
+        (54, 76, 0.22), // E5
+        // Bar 7 (G turnaround -> home to C)
+        (56, 79, 0.25), // G5
+        (58, 76, 0.23), // E5
+        (59, 74, 0.25), // D5
+        (61, 76, 0.22), // E5
+        (62, 74, 0.23), // D5
+    ];
+
+    for &(step, midi, amp) in melody {
+        add_steel_pan(&mut buf, step, midi, amp, 4.6);
+    }
+
+    // Soft island shaker tick on every eighth note (accented lightly on off-beats)
+    let mut rng = NoiseRng(0x54A4_E123);
+    for step in 0..total_eighths {
+        let start_idx = ((step as f32 * eighth_sec) * SAMPLE_RATE as f32) as usize;
+        let shaker_len = (SAMPLE_RATE as f32 * 0.045) as usize;
+        let accent = if step % 2 == 1 { 0.042 } else { 0.022 };
+        let mut prev = 0.0_f32;
+        for i in 0..shaker_len {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            let white = rng.next_f32();
+            // High-pass diff for airy maraca/shaker hiss
+            let hp = white - prev * 0.85;
+            prev = white;
+            let env = (-t * 68.0).exp();
+            buf[(start_idx + i) % n] += hp * env * accent;
+        }
+    }
+
+    // Soft warm mastering saturation so it sits gently behind ocean surf & SFX
+    for s in &mut buf {
+        *s = (*s * 0.88).tanh() * 0.72;
+    }
+
+    encode_wav_mono(&buf)
+}
+
 fn make_source(assets: &mut Assets<AudioSource>, wav_bytes: Vec<u8>) -> Handle<AudioSource> {
     assets.add(AudioSource {
         bytes: Arc::from(wav_bytes.into_boxed_slice()),
@@ -359,6 +518,7 @@ fn make_source(assets: &mut Assets<AudioSource>, wav_bytes: Vec<u8>) -> Handle<A
 
 fn setup_procedural_audio(mut commands: Commands, mut audio_assets: ResMut<Assets<AudioSource>>) {
     let ocean_handle = make_source(&mut audio_assets, synth_ocean_ambience());
+    let music_handle = make_source(&mut audio_assets, synth_tropical_music());
 
     let bank = SfxBank {
         cannon_fire: make_source(&mut audio_assets, synth_cannon_fire()),
@@ -375,10 +535,21 @@ fn setup_procedural_audio(mut commands: Commands, mut audio_assets: ResMut<Asset
 
     commands.insert_resource(bank);
 
-    // Start gentle continuous tropical ocean surf loop
+    // Gentle continuous tropical ocean surf loop
     commands.spawn((
         OceanAmbienceAudio,
         AudioPlayer::new(ocean_handle),
+        PlaybackSettings {
+            mode: PlaybackMode::Loop,
+            volume: Volume::Linear(0.16),
+            ..default()
+        },
+    ));
+
+    // Sunlit tropical steel-drum & marimba island groove!
+    commands.spawn((
+        TropicalMusicAudio,
+        AudioPlayer::new(music_handle),
         PlaybackSettings {
             mode: PlaybackMode::Loop,
             volume: Volume::Linear(0.18),
@@ -426,12 +597,29 @@ fn handle_sfx_events(
 fn update_ocean_ambience(
     keys: Res<ButtonInput<KeyCode>>,
     mut settings: ResMut<AudioSettings>,
-    mut amb_q: Query<&mut AudioSink, With<OceanAmbienceAudio>>,
+    mut amb_q: Query<&mut AudioSink, (With<OceanAmbienceAudio>, Without<TropicalMusicAudio>)>,
+    mut music_q: Query<&mut AudioSink, (With<TropicalMusicAudio>, Without<OceanAmbienceAudio>)>,
 ) {
+    let mut changed = false;
     if keys.just_pressed(KeyCode::KeyV) {
         settings.muted = !settings.muted;
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::KeyN) {
+        settings.music_enabled = !settings.music_enabled;
+        changed = true;
+    }
+
+    if changed {
         for mut sink in &mut amb_q {
             if settings.muted {
+                sink.mute();
+            } else {
+                sink.unmute();
+            }
+        }
+        for mut sink in &mut music_q {
+            if settings.muted || !settings.music_enabled {
                 sink.mute();
             } else {
                 sink.unmute();
