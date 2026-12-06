@@ -9,27 +9,67 @@ mod trade_ui;
 mod water;
 mod world;
 
-use bevy::app::AppExit;
+use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::WindowResolution;
 
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::app::AppExit;
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+
 use atmosphere::AtmospherePlugin;
-use audio::{AudioSettings, GameAudioPlugin};
-use boat::{Boat, BoatPlugin, FollowCamera};
+use audio::GameAudioPlugin;
+#[cfg(not(target_arch = "wasm32"))]
+use audio::AudioSettings;
+use boat::BoatPlugin;
+#[cfg(not(target_arch = "wasm32"))]
+use boat::{Boat, FollowCamera};
 use hud::HudPlugin;
 use islands::IslandsPlugin;
 use pirates::PiratesPlugin;
-use trade::{
-    ArchipelagoMarkets, DockTab, PlayerEconomy, ShipTier, TradeUiState, update_market_economy,
-};
+use trade::{ArchipelagoMarkets, PlayerEconomy, TradeUiState, update_market_economy};
+#[cfg(not(target_arch = "wasm32"))]
+use trade::{DockTab, ShipTier};
 use trade_ui::TradeUiPlugin;
 use water::WaterPlugin;
 use world::{Archipelago, TimeOfDay, VoyageState, Wind, update_time_of_day, update_wind};
 
+fn resolve_asset_path() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        "assets".to_string()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if std::path::Path::new("assets").exists() {
+            return "assets".to_string();
+        }
+        // When launched from a packaged macOS .app bundle or Windows zip folder, look beside the executable
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            let beside_exe = dir.join("assets");
+            if beside_exe.exists() {
+                return beside_exe.to_string_lossy().into_owned();
+            }
+            // macOS .app/Contents/Resources/assets fallback
+            let mac_res = dir.join("../Resources/assets");
+            if mac_res.exists() {
+                return mac_res.to_string_lossy().into_owned();
+            }
+        }
+        concat!(env!("CARGO_MANIFEST_DIR"), "/assets").to_string()
+    }
+}
+
 fn main() {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb(0.56, 0.87, 0.98)))
+    #[cfg(target_arch = "wasm32")]
+    console_error_panic_hook::set_once();
+
+    let mut app = App::new();
+
+    app.insert_resource(ClearColor(Color::srgb(0.56, 0.87, 0.98)))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.76, 0.90, 1.0),
             brightness: 520.0,
@@ -42,21 +82,20 @@ fn main() {
         .init_resource::<PlayerEconomy>()
         .init_resource::<ArchipelagoMarkets>()
         .init_resource::<TradeUiState>()
-        .init_resource::<ScreenshotShowcase>()
         .add_plugins(
             DefaultPlugins
                 .set(AssetPlugin {
-                    file_path: if std::path::Path::new("assets").exists() {
-                        "assets".to_string()
-                    } else {
-                        concat!(env!("CARGO_MANIFEST_DIR"), "/assets").to_string()
-                    },
+                    file_path: resolve_asset_path(),
+                    meta_check: AssetMetaCheck::Never,
                     ..default()
                 })
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "Coral Drift — 2.5D Tropical Sailing".to_string(),
+                        title: "Coral Drift - 2.5D Tropical Sailing".to_string(),
                         resolution: WindowResolution::new(1280, 800),
+                        canvas: Some("#coral-drift-canvas".to_string()),
+                        fit_canvas_to_parent: true,
+                        prevent_default_event_handling: true,
                         ..default()
                     }),
                     ..default()
@@ -73,17 +112,15 @@ fn main() {
             TradeUiPlugin,
         ))
         .add_systems(Startup, setup_tropical_sunlight)
-        .add_systems(
-            Update,
-            (
-                update_wind,
-                update_time_of_day,
-                update_market_economy,
-                handle_f12_screenshot,
-                run_showcase_screenshot_capture,
-            ),
-        )
-        .run();
+        .add_systems(Update, (update_wind, update_time_of_day, update_market_economy));
+
+    #[cfg(not(target_arch = "wasm32"))]
+    app.init_resource::<ScreenshotShowcase>().add_systems(
+        Update,
+        (handle_f12_screenshot, run_showcase_screenshot_capture),
+    );
+
+    app.run();
 }
 
 fn setup_tropical_sunlight(mut commands: Commands) {
@@ -98,6 +135,7 @@ fn setup_tropical_sunlight(mut commands: Commands) {
     ));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Resource)]
 struct ScreenshotShowcase {
     enabled: bool,
@@ -106,6 +144,7 @@ struct ScreenshotShowcase {
     f12_counter: u32,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Default for ScreenshotShowcase {
     fn default() -> Self {
         let enabled = std::env::var("CORAL_DRIFT_CAPTURE_SHOTS").is_ok();
@@ -121,6 +160,7 @@ impl Default for ScreenshotShowcase {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn handle_f12_screenshot(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -142,6 +182,7 @@ fn handle_f12_screenshot(
 }
 
 /// Optional automated showcase capture mode (`CORAL_DRIFT_CAPTURE_SHOTS=1`) for README screenshots.
+#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
 fn run_showcase_screenshot_capture(
     mut commands: Commands,
@@ -166,7 +207,6 @@ fn run_showcase_screenshot_capture(
     };
 
     match showcase.step {
-        // Shot 1: Tropical Day sailing right past Palm Haven & leaping dolphin pod!
         0 => {
             tod.phase = 0.03;
             voyage.toast_timer = 0.0;
@@ -188,7 +228,6 @@ fn run_showcase_screenshot_capture(
                 showcase.frame_counter = 0;
             }
         }
-        // Shot 2: Golden Sunset with upgraded twin-masted Trade Wind Schooner under FULL SAIL!
         1 => {
             if showcase.frame_counter == 1 {
                 tod.phase = 0.30;
@@ -222,7 +261,6 @@ fn run_showcase_screenshot_capture(
                 showcase.frame_counter = 0;
             }
         }
-        // Shot 3: Moonlit Lagoon Night approaching Lighthouse Key with rotating golden beacon & bioluminescent reefs!
         2 => {
             if showcase.frame_counter == 1 {
                 tod.phase = 0.55;
@@ -248,7 +286,6 @@ fn run_showcase_screenshot_capture(
                 showcase.frame_counter = 0;
             }
         }
-        // Shot 4: Town Market Trading UI over sunlit Palm Haven Harbor!
         3 => {
             if showcase.frame_counter == 1 {
                 tod.phase = 0.04;
@@ -256,9 +293,9 @@ fn run_showcase_screenshot_capture(
                 boat_tf.translation.z = 12.0;
                 boat.sail_level = 0.0;
                 boat.speed = 0.0;
-                economy.cargo[1] = 8; // Spiced Rum in hold
+                economy.cargo[1] = 8;
                 economy.avg_cost[1] = 26.0;
-                economy.cargo[0] = 4; // Ukuleles in hold
+                economy.cargo[0] = 4;
                 economy.avg_cost[0] = 31.0;
                 ui_state.open_dock(0, DockTab::Market);
                 voyage.toast_timer = 0.0;
@@ -271,7 +308,6 @@ fn run_showcase_screenshot_capture(
                 showcase.frame_counter = 0;
             }
         }
-        // Wait 20 frames for PNG disk write to finish cleanly, then exit
         _ => {
             if showcase.frame_counter == 25 {
                 exit.write(AppExit::Success);

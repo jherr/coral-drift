@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Coral Drift - 2.5D Tropical Sailing Game</title>
+  <meta name="description" content="Sail crystal-blue tropical waters, trade island cargo, upgrade ships, and battle pirates in Coral Drift - built with Rust & Bevy.">
+  <style>
+    :root {
+      color-scheme: dark;
+      --ocean-deep: #062138;
+      --ocean-mid: #0a3c5c;
+      --aqua: #36e8de;
+      --gold: #ffd954;
+      --cream: #f5f9fc;
+      --muted: #b6d6e8;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 25%, #0d5e8a 0%, var(--ocean-deep) 75%);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--cream);
+    }
+
+    main {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    #coral-drift-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+      touch-action: none;
+    }
+
+    dialog#launch-dialog {
+      width: min(560px, calc(100vw - 32px));
+      padding: 0;
+      border: 2px solid rgba(54, 232, 222, 0.55);
+      border-radius: 18px;
+      background: rgba(6, 30, 50, 0.94);
+      color: var(--cream);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+
+    dialog#launch-dialog::backdrop {
+      background: rgba(3, 16, 28, 0.72);
+      backdrop-filter: blur(6px);
+    }
+
+    .hero-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--ocean-mid);
+      overflow: hidden;
+    }
+
+    .hero-wrap img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .dialog-body {
+      padding: 22px 24px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.75rem;
+      letter-spacing: 0.04em;
+      color: var(--gold);
+    }
+
+    .tagline {
+      margin: 0;
+      font-size: 0.96rem;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .status-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .status-text {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--aqua);
+    }
+
+    progress#load-progress {
+      width: 100%;
+      height: 10px;
+      accent-color: var(--aqua);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 4px;
+    }
+
+    button#play-btn {
+      appearance: none;
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 24px;
+      font-size: 1rem;
+      font-weight: 700;
+      color: #041820;
+      background: linear-gradient(135deg, #3df2e4 0%, #ffd954 100%);
+      cursor: pointer;
+      transition: transform 0.14s ease, filter 0.14s ease;
+    }
+
+    button#play-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+    }
+
+    button#play-btn:focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    button#play-btn:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+
+    .links {
+      display: flex;
+      gap: 14px;
+      font-size: 0.86rem;
+    }
+
+    .links a {
+      color: var(--muted);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .links a:hover {
+      color: var(--gold);
+    }
+
+    .error-msg {
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(185, 36, 36, 0.25);
+      border: 1px solid rgba(255, 110, 110, 0.5);
+      color: #ffd0d0;
+      font-size: 0.86rem;
+    }
+
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main id="game-shell">
+    <canvas
+      id="coral-drift-canvas"
+      aria-label="Coral Drift 2.5D tropical sailing game canvas"
+      tabindex="0"
+    ></canvas>
+
+    <dialog id="launch-dialog" aria-labelledby="game-title">
+      <div class="hero-wrap">
+        <img
+          src="screenshots/golden-sunset.png"
+          alt="Coral Drift twin-masted schooner sailing at golden sunset with leaping dolphins"
+          width="1280"
+          height="800"
+          fetchpriority="high"
+        >
+      </div>
+      <div class="dialog-body">
+        <h1 id="game-title">CORAL DRIFT</h1>
+        <p class="tagline">
+          Sail crystal-blue tropical waters, trade exotic island cargo, hire a Quartermaster for Auto-Pilot, and battle black-sailed pirates under golden sunsets.
+        </p>
+
+        <div class="status-row">
+          <p id="status-text" class="status-text" aria-live="polite">
+            Ready to hoist the sails in WebAssembly (WebGL2)...
+          </p>
+          <progress id="load-progress" max="100" value="0" class="hidden" aria-label="Game download progress"></progress>
+        </div>
+
+        <p id="error-box" class="error-msg hidden" role="alert"></p>
+
+        <div class="actions">
+          <button type="button" id="play-btn">Set Sail</button>
+          <nav class="links" aria-label="Project links">
+            <a href="https://github.com/jherr/coral-drift/releases/latest" target="_blank" rel="noopener">
+              Download macOS / Windows
+            </a>
+            <a href="https://github.com/jherr/coral-drift" target="_blank" rel="noopener">
+              GitHub
+            </a>
+          </nav>
+        </div>
+      </div>
+    </dialog>
+  </main>
+
+  <script type="module">
+    const dialog = document.getElementById("launch-dialog");
+    const playBtn = document.getElementById("play-btn");
+    const statusText = document.getElementById("status-text");
+    const progressEl = document.getElementById("load-progress");
+    const errorBox = document.getElementById("error-box");
+    const canvas = document.getElementById("coral-drift-canvas");
+
+    // Show launch modal so audio starts strictly after a user gesture (WCAG & WebAudio autoplay compliant)
+    dialog.showModal();
+
+    // Prevent Esc from dismissing the dialog before WASM has launched
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+    });
+
+    async function launchGame() {
+      playBtn.disabled = true;
+      playBtn.textContent = "Loading Archipelago...";
+      errorBox.classList.add("hidden");
+      progressEl.classList.remove("hidden");
+      progressEl.removeAttribute("value"); // Indeterminate spinner while downloading WASM
+      statusText.textContent = "Downloading Coral Drift WebAssembly bundle...";
+
+      try {
+        // Check WebGL2 support up front for a clear message on unsupported browsers
+        const glTest = document.createElement("canvas").getContext("webgl2");
+        if (!glTest) {
+          throw new Error("WebGL2 is required to play Coral Drift in the browser. Try Chrome, Firefox, Edge, or Safari, or download the native macOS/Windows build.");
+        }
+
+        const mod = await import("./pkg/tropical_sailing.js");
+        statusText.textContent = "Initializing tropical ocean & audio synthesizer...";
+
+        await mod.default();
+
+        // Close modal and move keyboard focus cleanly onto the game canvas
+        dialog.close();
+        canvas.focus();
+      } catch (err) {
+        // Bevy's winit loop intentionally throws a sentinel "Using exceptions for control flow" error on start
+        const msg = String(err?.message ?? err);
+        if (msg.includes("Using exceptions for control flow")) {
+          dialog.close();
+          canvas.focus();
+          return;
+        }
+        console.error("Failed to launch Coral Drift:", err);
+        errorBox.textContent = `Could not start game: ${msg}`;
+        errorBox.classList.remove("hidden");
+        progressEl.classList.add("hidden");
+        statusText.textContent = "Launch interrupted.";
+        playBtn.disabled = false;
+        playBtn.textContent = "Retry";
+      }
+    }
+
+    playBtn.addEventListener("click", launchGame);
+  </script>
+</body>
+</html>

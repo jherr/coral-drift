@@ -1,0 +1,73 @@
+name: Deploy WASM to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm-v1
+
+      - name: Install matching wasm-bindgen-cli & binaryen (wasm-opt)
+        run: |
+          WBG_VER=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
+          echo "Detected wasm-bindgen version: ${WBG_VER}"
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WBG_VER}/wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl/wasm-bindgen"
+          sudo apt-get update && sudo apt-get install -y binaryen
+
+      - name: Build Coral Drift for WebAssembly
+        run: cargo build --profile wasm-release --target wasm32-unknown-unknown
+
+      - name: Run wasm-bindgen & optimize binary size
+        run: |
+          mkdir -p dist/pkg dist/screenshots
+          wasm-bindgen --out-dir dist/pkg --target web --no-typescript \
+            target/wasm32-unknown-unknown/wasm-release/tropical_sailing.wasm
+          wasm-opt -Oz --output dist/pkg/tropical_sailing_bg.wasm dist/pkg/tropical_sailing_bg.wasm
+          cp web/index.html dist/index.html
+          cp -r assets dist/assets
+          cp docs/screenshots/golden-sunset.png dist/screenshots/golden-sunset.png
+          ls -lh dist/ dist/pkg/
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build-wasm
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

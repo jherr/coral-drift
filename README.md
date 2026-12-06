@@ -8,12 +8,27 @@ Sail across crystal-blue tropical waters between 8 handcrafted procedural island
 
 ---
 
-## Quick Start
+## Play Now or Download
+
+### Play in Your Browser (WebAssembly)
+**[Play Coral Drift on GitHub Pages →](https://jherr.github.io/coral-drift/)**
+
+*(Runs directly in Chrome, Firefox, Edge, or Safari via WebAssembly + WebGL2 — no install required!)*
+
+### Download Desktop Builds (macOS & Windows)
+Grab the latest native build from **[GitHub Releases](https://github.com/jherr/coral-drift/releases/latest)**:
+- **macOS (Apple Silicon M1–M4)**: `coral-drift-macos-apple-silicon.zip` — unzip and open `Coral Drift.app` *(right-click → Open on first launch if macOS Gatekeeper prompts for an unsigned app)*
+- **macOS (Intel)**: `coral-drift-macos-intel.zip` — unzip and open `Coral Drift.app`
+- **Windows (x64)**: `coral-drift-windows-x64.zip` — unzip and run `CoralDrift.exe`
+
+---
+
+## Run From Source
 
 ### Prerequisites
 - [Rust & Cargo](https://rustup.rs/) (Rust 1.85+ / Edition 2024)
 
-### Run the Game
+### Build & Run
 ```bash
 git clone git@github.com:jherr/coral-drift.git
 cd coral-drift

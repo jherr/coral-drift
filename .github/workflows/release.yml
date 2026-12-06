@@ -1,0 +1,131 @@
+name: Build & Publish macOS and Windows Releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple Silicon
+            os: macos-14
+            target: aarch64-apple-darwin
+            artifact: coral-drift-macos-apple-silicon.zip
+            platform: macos
+          - name: macOS Intel
+            os: macos-14
+            target: x86_64-apple-darwin
+            artifact: coral-drift-macos-intel.zip
+            platform: macos
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: coral-drift-windows-x64.zip
+            platform: windows
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package macOS .app bundle
+        if: matrix.platform == 'macos'
+        run: |
+          APP_DIR="dist/Coral Drift.app"
+          mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+          cp "target/${{ matrix.target }}/release/tropical_sailing" "${APP_DIR}/Contents/MacOS/coral-drift"
+          chmod +x "${APP_DIR}/Contents/MacOS/coral-drift"
+          cp -r assets "${APP_DIR}/Contents/Resources/assets"
+          cp README.md dist/README.md
+          cat <<'PLIST' > "${APP_DIR}/Contents/Info.plist"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>Coral Drift</string>
+            <key>CFBundleDisplayName</key>
+            <string>Coral Drift</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.jherr.coral-drift</string>
+            <key>CFBundleVersion</key>
+            <string>0.1.0</string>
+            <key>CFBundleShortVersionString</key>
+            <string>0.1.0</string>
+            <key>CFBundleExecutable</key>
+            <string>coral-drift</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          PLIST
+          (cd dist && zip -r "../${{ matrix.artifact }}" "Coral Drift.app" README.md)
+
+      - name: Package Windows zip archive
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/coral-drift" | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/tropical_sailing.exe" "dist/coral-drift/CoralDrift.exe"
+          Copy-Item -Recurse "assets" "dist/coral-drift/assets"
+          Copy-Item "README.md" "dist/coral-drift/README.md"
+          Compress-Archive -Path "dist/coral-drift/*" -DestinationPath "${{ matrix.artifact }}"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: List release files
+        run: ls -lh release-files/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            ## Coral Drift — Desktop Releases
+
+            Play instantly in your browser at **[https://jherr.github.io/coral-drift/](https://jherr.github.io/coral-drift/)**, or download a native build below:
+
+            - **macOS (Apple Silicon M1/M2/M3/M4)**: `coral-drift-macos-apple-silicon.zip` — unzip and open `Coral Drift.app` *(if macOS Gatekeeper prompts for an unsigned app, right-click → Open)*
+            - **macOS (Intel)**: `coral-drift-macos-intel.zip` — unzip and open `Coral Drift.app`
+            - **Windows (x64)**: `coral-drift-windows-x64.zip` — unzip and double-click `CoralDrift.exe`
+          files: release-files/*.zip
