@@ -3,6 +3,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::audio::SfxEvent;
 use crate::boat::Boat;
 use crate::trade::PlayerEconomy;
 use crate::world::{Archipelago, IslandDef, IslandStyle, VoyageState, Wind, ocean_wave_height};
@@ -848,6 +849,7 @@ fn update_floating_pearls(
     wind: Res<Wind>,
     mut voyage: ResMut<VoyageState>,
     mut economy: ResMut<PlayerEconomy>,
+    mut sfx: MessageWriter<SfxEvent>,
     mut boat_q: Query<(&Transform, &mut Boat), Without<FloatingPearl>>,
     mut pearl_q: Query<(&mut FloatingPearl, &mut Transform, &mut Visibility)>,
 ) {
@@ -881,6 +883,7 @@ fn update_floating_pearls(
 
             economy.money += 45;
             boat.boost_timer = 3.5;
+            sfx.write(SfxEvent::Pearl);
             voyage.show_toast(
                 "Sea Pearl Salvaged! (+$45 Gold)",
                 "Tropical Gust Boost!",

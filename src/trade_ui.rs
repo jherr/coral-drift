@@ -1,6 +1,7 @@
 use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
 use bevy::prelude::*;
 
+use crate::audio::SfxEvent;
 use crate::boat::Boat;
 use crate::trade::{
     ActiveModal, ArchipelagoMarkets, DockTab, GoodId, PlayerEconomy, PriceTag, ShipTier,
@@ -37,6 +38,8 @@ pub enum UiAction {
         qty: u32,
     },
     BuyOrEquipShip(ShipTier),
+    RepairHull,
+    UpgradeCannons,
     SetDestination(usize),
 }
 
@@ -1058,14 +1061,185 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
     let muted = Color::srgb(0.72, 0.86, 0.94);
     let gold = Color::srgb(1.0, 0.85, 0.34);
     let aqua = Color::srgb(0.42, 0.96, 0.94);
+    let green = Color::srgb(0.32, 0.94, 0.56);
 
     card.spawn(Node {
         width: Val::Percent(100.0),
         flex_direction: FlexDirection::Column,
-        row_gap: Val::Px(10.0),
+        row_gap: Val::Px(8.0),
         ..default()
     })
     .with_children(|list| {
+        // TOP UTILITY ROW: HULL REPAIR + CANNON BATTERY UPGRADE
+        list.spawn(Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            column_gap: Val::Px(10.0),
+            ..default()
+        })
+        .with_children(|top_row| {
+            // Hull Repair Card
+            let repair_cost = economy.repair_cost();
+            let needs_repair = repair_cost > 0;
+            let can_repair = needs_repair && economy.money >= repair_cost;
+            top_row
+                .spawn((
+                    Node {
+                        width: Val::Percent(48.0),
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        padding: UiRect::all(Val::Px(11.0)),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(10.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.04, 0.20, 0.30, 0.90)),
+                    BorderColor::all(if needs_repair {
+                        Color::srgb(1.0, 0.62, 0.28)
+                    } else {
+                        green
+                    }),
+                ))
+                .with_children(|rc| {
+                    rc.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(2.0),
+                        ..default()
+                    })
+                    .with_children(|info| {
+                        info.spawn((
+                            Text::new(format!(
+                                "Hull Condition: {:.0} / {:.0} HP",
+                                economy.hull_hp,
+                                economy.max_hull_hp()
+                            )),
+                            TextFont {
+                                font_size: FontSize::Px(13.5),
+                                ..default()
+                            },
+                            TextColor(cream),
+                        ));
+                        info.spawn((
+                            Text::new(if needs_repair {
+                                format!("Patch cannon damage (${})", repair_cost)
+                            } else {
+                                "Ship-shape & seaworthy!".to_string()
+                            }),
+                            TextFont {
+                                font_size: FontSize::Px(11.5),
+                                ..default()
+                            },
+                            TextColor(if needs_repair { gold } else { green }),
+                        ));
+                    });
+
+                    let (lbl, bg, hover, tc) = if !needs_repair {
+                        (
+                            "Full HP",
+                            Color::srgba(0.16, 0.24, 0.30, 0.7),
+                            Color::srgba(0.16, 0.24, 0.30, 0.7),
+                            muted,
+                        )
+                    } else if can_repair {
+                        (
+                            "Repair Hull",
+                            Color::srgb(0.14, 0.66, 0.42),
+                            Color::srgb(0.20, 0.82, 0.54),
+                            cream,
+                        )
+                    } else {
+                        (
+                            "Need Gold",
+                            Color::srgba(0.18, 0.24, 0.30, 0.7),
+                            Color::srgba(0.18, 0.24, 0.30, 0.7),
+                            muted,
+                        )
+                    };
+                    spawn_action_btn(rc, lbl, UiAction::RepairHull, bg, hover, tc, 12.0, 7.0, 12.5);
+                });
+
+            // Cannon Upgrade Card
+            let next_cannon = economy.next_cannon_info();
+            let can_upg_cannon = next_cannon.is_some_and(|(_, c)| economy.money >= c);
+            top_row
+                .spawn((
+                    Node {
+                        width: Val::Percent(52.0),
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        padding: UiRect::all(Val::Px(11.0)),
+                        border: UiRect::all(Val::Px(1.5)),
+                        border_radius: BorderRadius::all(Val::Px(10.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.06, 0.16, 0.28, 0.90)),
+                    BorderColor::all(Color::srgba(1.0, 0.52, 0.34, 0.75)),
+                ))
+                .with_children(|cc| {
+                    cc.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(2.0),
+                        ..default()
+                    })
+                    .with_children(|info| {
+                        info.spawn((
+                            Text::new(format!("Cannons: {}", economy.cannon_name())),
+                            TextFont {
+                                font_size: FontSize::Px(13.5),
+                                ..default()
+                            },
+                            TextColor(cream),
+                        ));
+                        let sub = match next_cannon {
+                            Some((name, cost)) => format!("Next: {} (${})", name, cost),
+                            None => "Max firepower! Pirates beware!".to_string(),
+                        };
+                        info.spawn((
+                            Text::new(sub),
+                            TextFont {
+                                font_size: FontSize::Px(11.5),
+                                ..default()
+                            },
+                            TextColor(gold),
+                        ));
+                    });
+
+                    let (lbl, bg, hover, tc) = match next_cannon {
+                        None => (
+                            "MAXED",
+                            Color::srgb(0.95, 0.78, 0.22),
+                            Color::srgb(0.95, 0.78, 0.22),
+                            Color::srgb(0.06, 0.05, 0.02),
+                        ),
+                        Some(_) if can_upg_cannon => (
+                            "Upgrade Guns",
+                            Color::srgb(0.84, 0.36, 0.20),
+                            Color::srgb(0.96, 0.46, 0.26),
+                            cream,
+                        ),
+                        Some(_) => (
+                            "Need Gold",
+                            Color::srgba(0.18, 0.24, 0.30, 0.7),
+                            Color::srgba(0.18, 0.24, 0.30, 0.7),
+                            muted,
+                        ),
+                    };
+                    spawn_action_btn(
+                        cc,
+                        lbl,
+                        UiAction::UpgradeCannons,
+                        bg,
+                        hover,
+                        tc,
+                        12.0,
+                        7.0,
+                        12.5,
+                    );
+                });
+        });
+
         for tier in ShipTier::ALL {
             let owned = economy.owned_ships[tier.index()];
             let active = economy.current_ship == tier;
@@ -1086,7 +1260,7 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
                     flex_direction: FlexDirection::Row,
                     align_items: AlignItems::Center,
                     justify_content: JustifyContent::SpaceBetween,
-                    padding: UiRect::all(Val::Px(14.0)),
+                    padding: UiRect::axes(Val::Px(14.0), Val::Px(10.0)),
                     border: UiRect::all(Val::Px(1.8)),
                     border_radius: BorderRadius::all(Val::Px(12.0)),
                     ..default()
@@ -1097,7 +1271,7 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
             .with_children(|row| {
                 row.spawn(Node {
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
+                    row_gap: Val::Px(3.0),
                     width: Val::Px(540.0),
                     ..default()
                 })
@@ -1105,7 +1279,7 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
                     info.spawn((
                         Text::new(tier.name()),
                         TextFont {
-                            font_size: FontSize::Px(17.5),
+                            font_size: FontSize::Px(16.5),
                             ..default()
                         },
                         TextColor(if active { gold } else { cream }),
@@ -1113,19 +1287,20 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
                     info.spawn((
                         Text::new(tier.description()),
                         TextFont {
-                            font_size: FontSize::Px(12.5),
+                            font_size: FontSize::Px(12.0),
                             ..default()
                         },
                         TextColor(muted),
                     ));
                     info.spawn((
                         Text::new(format!(
-                            "Cargo Capacity: {} units   |   Speed Rating: {:.0}%",
+                            "Cargo: {} units   |   Hull: {:.0} HP   |   Speed: {:.0}%",
                             tier.cargo_capacity(),
+                            tier.max_hull_hp(),
                             tier.speed_multiplier() * 100.0
                         )),
                         TextFont {
-                            font_size: FontSize::Px(13.0),
+                            font_size: FontSize::Px(12.5),
                             ..default()
                         },
                         TextColor(aqua),
@@ -1143,7 +1318,7 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
                         right.spawn((
                             Text::new(format!("${}", cost)),
                             TextFont {
-                                font_size: FontSize::Px(17.0),
+                                font_size: FontSize::Px(16.5),
                                 ..default()
                             },
                             TextColor(if can_afford { gold } else { muted }),
@@ -1187,9 +1362,9 @@ fn build_shipyard_panel(card: &mut ChildSpawnerCommands, economy: &PlayerEconomy
                         bg,
                         hover,
                         txt_c,
-                        16.0,
-                        9.0,
-                        13.5,
+                        15.0,
+                        8.0,
+                        13.0,
                     );
                 });
             });
@@ -1205,6 +1380,7 @@ fn on_ui_action_click(
     mut economy: ResMut<PlayerEconomy>,
     mut voyage: ResMut<VoyageState>,
     mut ui_state: ResMut<TradeUiState>,
+    mut sfx: MessageWriter<SfxEvent>,
     mut boat_q: Query<&mut Boat>,
 ) {
     let Ok(&action) = action_q.get(click.entity) else {
@@ -1218,6 +1394,7 @@ fn on_ui_action_click(
                 if let Ok(mut boat) = boat_q.single_mut() {
                     boat.sail_level = 0.0;
                 }
+                sfx.write(SfxEvent::HarborBell);
                 ui_state.open_dock(isl_id, DockTab::Market);
             }
         }
@@ -1249,6 +1426,7 @@ fn on_ui_action_click(
             let bought = economy.buy(good, qty, price);
             if bought > 0 {
                 markets.react_to_trade(island_id, good, true, bought);
+                sfx.write(SfxEvent::Coin);
                 ui_state.status_line = format!(
                     "Bought {} {} for ${} (Hold: {} / {})",
                     bought,
@@ -1279,6 +1457,7 @@ fn on_ui_action_click(
             let (sold, profit) = economy.sell(good, qty, price);
             if sold > 0 {
                 markets.react_to_trade(island_id, good, false, sold);
+                sfx.write(SfxEvent::Coin);
                 let profit_txt = if profit >= 0 {
                     format!("+${} profit!", profit)
                 } else {
@@ -1298,17 +1477,20 @@ fn on_ui_action_click(
         }
         UiAction::BuyOrEquipShip(tier) => match economy.buy_or_equip_ship(tier) {
             Ok(true) => {
+                sfx.write(SfxEvent::Upgrade);
                 ui_state.status_line = format!(
-                    "Now sailing the {}! Cargo Hold: {} | Speed: {:.0}%",
+                    "Now sailing the {}! Cargo Hold: {} | Hull: {:.0} HP | Speed: {:.0}%",
                     tier.name(),
                     tier.cargo_capacity(),
+                    tier.max_hull_hp(),
                     tier.speed_multiplier() * 100.0
                 );
                 voyage.show_toast(
                     format!("Ship Upgraded: {}!", tier.name()),
                     format!(
-                        "Cargo Hold: {} units  |  Speed: {:.0}%",
+                        "Cargo: {}  |  Hull: {:.0} HP  |  Speed: {:.0}%",
                         tier.cargo_capacity(),
+                        tier.max_hull_hp(),
                         tier.speed_multiplier() * 100.0
                     ),
                     4.5,
@@ -1316,6 +1498,37 @@ fn on_ui_action_click(
                 ui_state.dirty = true;
             }
             Ok(false) => {}
+            Err(msg) => {
+                ui_state.status_line = msg.to_string();
+                ui_state.dirty = true;
+            }
+        },
+        UiAction::RepairHull => match economy.repair_hull() {
+            Ok(cost) => {
+                sfx.write(SfxEvent::Upgrade);
+                ui_state.status_line = format!(
+                    "Hull fully repaired to {:.0} HP for ${}!",
+                    economy.max_hull_hp(),
+                    cost
+                );
+                ui_state.dirty = true;
+            }
+            Err(msg) => {
+                ui_state.status_line = msg.to_string();
+                ui_state.dirty = true;
+            }
+        },
+        UiAction::UpgradeCannons => match economy.upgrade_cannons() {
+            Ok(name) => {
+                sfx.write(SfxEvent::Upgrade);
+                ui_state.status_line = format!("Installed {}! Press [C] at sea to fire.", name);
+                voyage.show_toast(
+                    format!("Cannons Upgraded: {}!", name),
+                    "Press [C] on the open sea to unleash a broadside!",
+                    4.5,
+                );
+                ui_state.dirty = true;
+            }
             Err(msg) => {
                 ui_state.status_line = msg.to_string();
                 ui_state.dirty = true;

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = "0.20.1"
+bevy = { version = "0.20.1", features = ["wav"] }
 rand = "0.9"
 
 # Fast compile times for Bevy in dev mode while keeping smooth 60fps gameplay

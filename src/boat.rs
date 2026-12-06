@@ -4,6 +4,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::audio::SfxEvent;
 use crate::trade::{ActiveModal, DockTab, PlayerEconomy, ShipTier, TradeUiState};
 use crate::world::{
     Archipelago, VoyageState, WORLD_HALF_EXTENT, Wind, angle_diff, ocean_wave_height,
@@ -668,6 +669,7 @@ fn boat_controls_and_physics(
     mut voyage: ResMut<VoyageState>,
     mut economy: ResMut<PlayerEconomy>,
     mut ui_state: ResMut<TradeUiState>,
+    mut sfx: MessageWriter<SfxEvent>,
     mut boat_q: Query<(&mut Transform, &mut Boat)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -694,6 +696,7 @@ fn boat_controls_and_physics(
             ui_state.close_modal();
         } else if let Some(isl_id) = ui_state.nearby_island {
             boat.sail_level = 0.0;
+            sfx.write(SfxEvent::HarborBell);
             ui_state.open_dock(isl_id, DockTab::Market);
         }
     }
@@ -866,6 +869,7 @@ fn boat_controls_and_physics(
     if let Some(id) = newly_discovered_idx {
         voyage.discovered_count = archipelago.islands.iter().filter(|i| i.discovered).count();
         economy.money += 100;
+        sfx.write(SfxEvent::Upgrade);
         let isl = &archipelago.islands[id];
         if voyage.discovered_count == archipelago.islands.len() && !voyage.all_discovered_announced
         {

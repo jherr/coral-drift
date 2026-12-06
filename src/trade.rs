@@ -136,6 +136,15 @@ impl ShipTier {
         }
     }
 
+    pub fn max_hull_hp(self) -> f32 {
+        match self {
+            ShipTier::CoconutSkiff => 100.0,
+            ShipTier::LagoonCutter => 150.0,
+            ShipTier::TradeWindSchooner => 220.0,
+            ShipTier::GoldenGalleon => 320.0,
+        }
+    }
+
     pub fn speed_multiplier(self) -> f32 {
         match self {
             ShipTier::CoconutSkiff => 1.0,
@@ -173,6 +182,10 @@ pub struct PlayerEconomy {
     pub avg_cost: [f32; NUM_GOODS],
     pub current_ship: ShipTier,
     pub owned_ships: [bool; NUM_SHIPS],
+    pub hull_hp: f32,
+    /// Cannon battery tier: 1..=4
+    pub cannon_level: u32,
+    pub pirates_sunk: u32,
     pub trades_completed: u32,
     pub total_profit: i32,
     /// Incremented whenever the player switches/upgrades ship so 3D visuals rebuild immediately
@@ -187,6 +200,9 @@ impl Default for PlayerEconomy {
             avg_cost: [0.0; NUM_GOODS],
             current_ship: ShipTier::CoconutSkiff,
             owned_ships: [true, false, false, false],
+            hull_hp: ShipTier::CoconutSkiff.max_hull_hp(),
+            cannon_level: 1,
+            pirates_sunk: 0,
             trades_completed: 0,
             total_profit: 0,
             ship_visual_version: 0,
@@ -195,6 +211,97 @@ impl Default for PlayerEconomy {
 }
 
 impl PlayerEconomy {
+    pub fn max_hull_hp(&self) -> f32 {
+        self.current_ship.max_hull_hp()
+    }
+
+    pub fn repair_cost(&self) -> u32 {
+        let missing = (self.max_hull_hp() - self.hull_hp).max(0.0);
+        if missing < 1.0 {
+            0
+        } else {
+            (missing * 0.45).ceil().max(5.0) as u32
+        }
+    }
+
+    pub fn repair_hull(&mut self) -> Result<u32, &'static str> {
+        let cost = self.repair_cost();
+        if cost == 0 {
+            return Err("Your hull is already in ship-shape condition!");
+        }
+        if self.money < cost {
+            return Err("Not enough gold for a full repair!");
+        }
+        self.money -= cost;
+        self.hull_hp = self.max_hull_hp();
+        Ok(cost)
+    }
+
+    pub fn cannon_name(&self) -> &'static str {
+        match self.cannon_level {
+            1 => "Deck Swivel (1-gun)",
+            2 => "Bronze Broadsides (2-gun)",
+            3 => "Iron Culverins (3-gun)",
+            _ => "Royal Gold Cannons (4-gun)",
+        }
+    }
+
+    pub fn next_cannon_info(&self) -> Option<(&'static str, u32)> {
+        match self.cannon_level {
+            1 => Some(("Bronze Broadsides (2-gun volley)", 300)),
+            2 => Some(("Iron Culverins (3-gun volley)", 750)),
+            3 => Some(("Royal Gold Cannons (4-gun volley)", 1500)),
+            _ => None,
+        }
+    }
+
+    pub fn cannon_volley_count(&self) -> usize {
+        self.cannon_level.clamp(1, 4) as usize
+    }
+
+    pub fn cannon_damage(&self) -> f32 {
+        match self.cannon_level {
+            1 => 26.0,
+            2 => 28.0,
+            3 => 32.0,
+            _ => 36.0,
+        }
+    }
+
+    pub fn cannon_reload(&self) -> f32 {
+        match self.cannon_level {
+            1 => 1.50,
+            2 => 1.35,
+            3 => 1.20,
+            _ => 1.05,
+        }
+    }
+
+    pub fn upgrade_cannons(&mut self) -> Result<&'static str, &'static str> {
+        let Some((name, cost)) = self.next_cannon_info() else {
+            return Err("Your cannons are already maxed out!");
+        };
+        if self.money < cost {
+            return Err("Not enough gold to upgrade cannons!");
+        }
+        self.money -= cost;
+        self.cannon_level += 1;
+        Ok(name)
+    }
+
+    pub fn apply_defeat_penalty(&mut self) -> (u32, u32) {
+        let gold_lost = (self.money as f32 * 0.20).floor() as u32;
+        self.money = self.money.saturating_sub(gold_lost);
+        let mut cargo_lost = 0u32;
+        for qty in &mut self.cargo {
+            let take = *qty / 2;
+            *qty -= take;
+            cargo_lost += take;
+        }
+        self.hull_hp = self.max_hull_hp();
+        (gold_lost, cargo_lost)
+    }
+
     pub fn cargo_used(&self) -> u32 {
         self.cargo.iter().sum()
     }
@@ -261,6 +368,7 @@ impl PlayerEconomy {
                 return Err("Unload extra cargo before switching to a smaller ship!");
             }
             self.current_ship = tier;
+            self.hull_hp = self.hull_hp.min(tier.max_hull_hp());
             self.ship_visual_version += 1;
             return Ok(true);
         }
@@ -271,6 +379,7 @@ impl PlayerEconomy {
         self.money -= cost;
         self.owned_ships[idx] = true;
         self.current_ship = tier;
+        self.hull_hp = tier.max_hull_hp();
         self.ship_visual_version += 1;
         Ok(true)
     }

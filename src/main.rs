@@ -1,7 +1,9 @@
 mod atmosphere;
+mod audio;
 mod boat;
 mod hud;
 mod islands;
+mod pirates;
 mod trade;
 mod trade_ui;
 mod water;
@@ -11,9 +13,11 @@ use bevy::prelude::*;
 use bevy::window::WindowResolution;
 
 use atmosphere::AtmospherePlugin;
+use audio::GameAudioPlugin;
 use boat::BoatPlugin;
 use hud::HudPlugin;
 use islands::IslandsPlugin;
+use pirates::PiratesPlugin;
 use trade::{ArchipelagoMarkets, PlayerEconomy, TradeUiState, update_market_economy};
 use trade_ui::TradeUiPlugin;
 use water::WaterPlugin;
@@ -53,9 +57,11 @@ fn main() {
                 }),
         )
         .add_plugins((
+            GameAudioPlugin,
             WaterPlugin,
             IslandsPlugin,
             BoatPlugin,
+            PiratesPlugin,
             AtmospherePlugin,
             HudPlugin,
             TradeUiPlugin,

@@ -1,7 +1,9 @@
 use bevy::prelude::*;
 use std::f32::consts::FRAC_PI_2;
 
+use crate::audio::AudioSettings;
 use crate::boat::{Boat, PointOfSail};
+use crate::pirates::{NUM_PIRATES, PirateShip, PirateState, PlayerCannonState};
 use crate::trade::PlayerEconomy;
 use crate::trade_ui::{HoverColor, UiAction};
 use crate::world::{Archipelago, VoyageState, Wind};
@@ -12,7 +14,11 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_hud).add_systems(
             Update,
-            (update_hud_voyage_and_wind, update_hud_minimap_and_toasts),
+            (
+                update_hud_voyage_and_wind,
+                update_hud_combat_and_audio,
+                update_hud_minimap_and_toasts,
+            ),
         );
     }
 }
@@ -25,6 +31,15 @@ struct VoyageStatsText;
 
 #[derive(Component)]
 struct VoyageQuestText;
+
+#[derive(Component)]
+struct HullText;
+
+#[derive(Component)]
+struct HullBarFill;
+
+#[derive(Component)]
+struct CannonStatusText;
 
 #[derive(Component)]
 struct SailStateText;
@@ -40,6 +55,9 @@ struct SpeedText;
 
 #[derive(Component)]
 struct PointOfSailText;
+
+#[derive(Component)]
+struct AudioStatusText;
 
 #[derive(Component)]
 struct ToastPanel;
@@ -59,6 +77,11 @@ struct MinimapBoatMarker;
 #[derive(Component)]
 struct MinimapIslandDot {
     island_id: usize,
+}
+
+#[derive(Component)]
+struct MinimapPirateDot {
+    pirate_id: usize,
 }
 
 const MINIMAP_SIZE: f32 = 160.0;
@@ -92,15 +115,15 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
             Pickable::IGNORE,
         ))
         .with_children(|root| {
-            // 1. TOP-LEFT VOYAGE & MERCHANT CARD
+            // 1. TOP-LEFT VOYAGE, COMBAT & MERCHANT CARD
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
                     top: Val::Px(18.0),
                     left: Val::Px(18.0),
-                    width: Val::Px(326.0),
+                    width: Val::Px(332.0),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(6.0),
+                    row_gap: Val::Px(5.5),
                     padding: UiRect::all(Val::Px(14.0)),
                     border: UiRect::all(Val::Px(1.5)),
                     border_radius: BorderRadius::all(Val::Px(12.0)),
@@ -114,7 +137,7 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                     ShipTitleText,
                     Text::new("CORAL DRIFT  —  Coconut Skiff"),
                     TextFont {
-                        font_size: FontSize::Px(16.5),
+                        font_size: FontSize::Px(16.0),
                         ..default()
                     },
                     TextColor(gold_accent),
@@ -124,7 +147,7 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                     VoyageStatsText,
                     Text::new("Gold: $250  |  Cargo: 0 / 10  |  Islands: 1 / 8"),
                     TextFont {
-                        font_size: FontSize::Px(13.5),
+                        font_size: FontSize::Px(13.0),
                         ..default()
                     },
                     TextColor(cream_text),
@@ -134,11 +157,62 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                     VoyageQuestText,
                     Text::new("Destination: Coral Atoll (120m)"),
                     TextFont {
-                        font_size: FontSize::Px(13.5),
+                        font_size: FontSize::Px(13.0),
                         ..default()
                     },
                     TextColor(aqua_accent),
                 ));
+
+                // Hull Integrity HP bar
+                card.spawn(Node {
+                    width: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Row,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn((
+                        HullText,
+                        Text::new("Hull: 100 / 100 HP"),
+                        TextFont {
+                            font_size: FontSize::Px(12.0),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.36, 0.94, 0.56)),
+                    ));
+                    row.spawn((
+                        CannonStatusText,
+                        Text::new("Cannons: READY [C]"),
+                        TextFont {
+                            font_size: FontSize::Px(12.0),
+                            ..default()
+                        },
+                        TextColor(gold_accent),
+                    ));
+                });
+
+                card.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        height: Val::Px(7.0),
+                        border_radius: BorderRadius::all(Val::Px(4.0)),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.02, 0.08, 0.14, 0.85)),
+                ))
+                .with_children(|track| {
+                    track.spawn((
+                        HullBarFill,
+                        Node {
+                            width: Val::Percent(100.0),
+                            height: Val::Percent(100.0),
+                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.28, 0.88, 0.48)),
+                    ));
+                });
 
                 // Sail Trim label + bar
                 card.spawn((
@@ -154,7 +228,7 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                 card.spawn((
                     Node {
                         width: Val::Percent(100.0),
-                        height: Val::Px(8.0),
+                        height: Val::Px(7.0),
                         border_radius: BorderRadius::all(Val::Px(4.0)),
                         overflow: Overflow::clip(),
                         ..default()
@@ -206,16 +280,16 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                 });
             });
 
-            // 2. TOP-CENTER DISCOVERY / NOTIFICATION TOAST BANNER
+            // 2. TOP-CENTER DISCOVERY / COMBAT / NOTIFICATION TOAST BANNER
             root.spawn((
                 ToastPanel,
                 Node {
                     position_type: PositionType::Absolute,
                     top: Val::Px(20.0),
                     left: Val::Percent(50.0),
-                    width: Val::Px(470.0),
+                    width: Val::Px(480.0),
                     margin: UiRect {
-                        left: Val::Px(-235.0),
+                        left: Val::Px(-240.0),
                         ..default()
                     },
                     flex_direction: FlexDirection::Column,
@@ -253,7 +327,7 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                 ));
             });
 
-            // 3. TOP-RIGHT WIND ROSE & SPEEDOMETER
+            // 3. TOP-RIGHT WIND ROSE, SPEEDOMETER & AUDIO STATUS
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -262,7 +336,7 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                     width: Val::Px(166.0),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    row_gap: Val::Px(6.0),
+                    row_gap: Val::Px(5.0),
                     padding: UiRect::all(Val::Px(12.0)),
                     border: UiRect::all(Val::Px(1.5)),
                     border_radius: BorderRadius::all(Val::Px(12.0)),
@@ -362,9 +436,19 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                     },
                     TextColor(aqua_accent),
                 ));
+
+                wind_box.spawn((
+                    AudioStatusText,
+                    Text::new("Audio: ON [V]"),
+                    TextFont {
+                        font_size: FontSize::Px(11.0),
+                        ..default()
+                    },
+                    TextColor(muted_text),
+                ));
             });
 
-            // 4. BOTTOM-RIGHT CLICKABLE ARCHIPELAGO MINIMAP
+            // 4. BOTTOM-RIGHT CLICKABLE ARCHIPELAGO MINIMAP (WITH LIVE PIRATES!)
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -430,7 +514,7 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                             Pickable::IGNORE,
                         ));
 
-                        // Clickable Island Dots — clicking any dot sets your destination!
+                        // Clickable Island Dots
                         for island in &archipelago.islands {
                             let dot_sz = (island.land_radius * 0.48).clamp(11.0, 16.0);
                             let (lx, ty) = world_to_minimap_px(island.position, dot_sz);
@@ -454,6 +538,27 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                             ));
                         }
 
+                        // Live Pirate markers (flashing dark-crimson dots)
+                        for pid in 0..NUM_PIRATES {
+                            map.spawn((
+                                MinimapPirateDot { pirate_id: pid },
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(0.0),
+                                    top: Val::Px(0.0),
+                                    width: Val::Px(8.0),
+                                    height: Val::Px(8.0),
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    border_radius: BorderRadius::all(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.95, 0.14, 0.16)),
+                                BorderColor::all(Color::srgb(0.10, 0.05, 0.05)),
+                                Pickable::IGNORE,
+                            ));
+                        }
+
+                        // Player boat marker
                         map.spawn((
                             MinimapBoatMarker,
                             Node {
@@ -466,16 +571,16 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                                 border_radius: BorderRadius::all(Val::Px(5.0)),
                                 ..default()
                             },
-                            BackgroundColor(Color::srgb(1.0, 0.34, 0.24)),
+                            BackgroundColor(Color::srgb(0.24, 0.96, 0.92)),
                             BorderColor::all(Color::WHITE),
                             Pickable::IGNORE,
                         ));
                     });
 
                 chart_wrap.spawn((
-                    Text::new("Click any island to set route"),
+                    Text::new("Click island = Route  |  Red = Pirates"),
                     TextFont {
-                        font_size: FontSize::Px(10.5),
+                        font_size: FontSize::Px(10.0),
                         ..default()
                     },
                     TextColor(muted_text),
@@ -489,9 +594,9 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
                     position_type: PositionType::Absolute,
                     bottom: Val::Px(16.0),
                     left: Val::Percent(50.0),
-                    width: Val::Px(720.0),
+                    width: Val::Px(790.0),
                     margin: UiRect {
-                        left: Val::Px(-360.0),
+                        left: Val::Px(-395.0),
                         ..default()
                     },
                     justify_content: JustifyContent::Center,
@@ -507,7 +612,7 @@ fn spawn_hud(mut commands: Commands, archipelago: Res<Archipelago>) {
             .with_children(|bar| {
                 bar.spawn((
                     Text::new(
-                        "W/S: Sail  |  A/D: Steer  |  Space: Anchor  |  F: Dock & Trade  |  M: Town Prices  |  Tab: Next Route  |  H: Hide",
+                        "W/S: Sail  |  A/D: Steer  |  Space: Anchor  |  C: Fire Cannons  |  F: Dock  |  M: Prices  |  V: Mute  |  H: Hide",
                     ),
                     TextFont {
                         font_size: FontSize::Px(11.5),
@@ -668,17 +773,113 @@ fn update_hud_voyage_and_wind(
     }
 }
 
+fn update_hud_combat_and_audio(
+    economy: Res<PlayerEconomy>,
+    cannon_state: Res<PlayerCannonState>,
+    audio: Res<AudioSettings>,
+    mut hull_txt_q: Query<
+        (&mut Text, &mut TextColor),
+        (
+            With<HullText>,
+            Without<CannonStatusText>,
+            Without<AudioStatusText>,
+        ),
+    >,
+    mut hull_bar_q: Query<(&mut Node, &mut BackgroundColor), With<HullBarFill>>,
+    mut cannon_txt_q: Query<
+        (&mut Text, &mut TextColor),
+        (
+            With<CannonStatusText>,
+            Without<HullText>,
+            Without<AudioStatusText>,
+        ),
+    >,
+    mut audio_txt_q: Query<
+        &mut Text,
+        (
+            With<AudioStatusText>,
+            Without<HullText>,
+            Without<CannonStatusText>,
+        ),
+    >,
+) {
+    let hp_frac = (economy.hull_hp / economy.max_hull_hp()).clamp(0.0, 1.0);
+    let hp_col = if hp_frac > 0.6 {
+        Color::srgb(0.32, 0.92, 0.54)
+    } else if hp_frac > 0.3 {
+        Color::srgb(1.0, 0.76, 0.24)
+    } else {
+        Color::srgb(0.98, 0.28, 0.24)
+    };
+
+    if let Ok((mut txt, mut col)) = hull_txt_q.single_mut() {
+        **txt = format!(
+            "Hull: {:.0} / {:.0} HP",
+            economy.hull_hp,
+            economy.max_hull_hp()
+        );
+        col.0 = hp_col;
+    }
+
+    if let Ok((mut node, mut bg)) = hull_bar_q.single_mut() {
+        node.width = Val::Percent(hp_frac * 100.0);
+        bg.0 = hp_col;
+    }
+
+    if let Ok((mut txt, mut col)) = cannon_txt_q.single_mut() {
+        if cannon_state.cooldown <= 0.01 {
+            **txt = format!("Cannons x{}: READY [C]", economy.cannon_volley_count());
+            col.0 = Color::srgb(1.0, 0.85, 0.34);
+        } else {
+            **txt = format!("Reloading {:.1}s...", cannon_state.cooldown);
+            col.0 = Color::srgb(0.75, 0.82, 0.88);
+        }
+    }
+
+    if let Ok(mut txt) = audio_txt_q.single_mut() {
+        **txt = if audio.muted {
+            "Audio: MUTED [V]".to_string()
+        } else {
+            "Audio: ON [V]".to_string()
+        };
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn update_hud_minimap_and_toasts(
     time: Res<Time>,
     archipelago: Res<Archipelago>,
     voyage: Res<VoyageState>,
     boat_q: Query<&Transform, With<Boat>>,
-    mut toast_panel_q: Query<&mut Visibility, (With<ToastPanel>, Without<ControlsBar>)>,
+    pirate_q: Query<(&Transform, &PirateShip), Without<Boat>>,
+    mut toast_panel_q: Query<
+        &mut Visibility,
+        (
+            With<ToastPanel>,
+            Without<ControlsBar>,
+            Without<MinimapPirateDot>,
+        ),
+    >,
     mut toast_title_q: Query<&mut Text, (With<ToastTitleText>, Without<ToastSubtitleText>)>,
     mut toast_sub_q: Query<&mut Text, (With<ToastSubtitleText>, Without<ToastTitleText>)>,
-    mut controls_q: Query<&mut Visibility, (With<ControlsBar>, Without<ToastPanel>)>,
-    mut map_boat_q: Query<&mut Node, With<MinimapBoatMarker>>,
+    mut controls_q: Query<
+        &mut Visibility,
+        (
+            With<ControlsBar>,
+            Without<ToastPanel>,
+            Without<MinimapPirateDot>,
+        ),
+    >,
+    mut map_boat_q: Query<&mut Node, (With<MinimapBoatMarker>, Without<MinimapPirateDot>)>,
     mut map_islands_q: Query<(&MinimapIslandDot, &mut BackgroundColor, &mut BorderColor)>,
+    mut map_pirates_q: Query<
+        (&MinimapPirateDot, &mut Node, &mut Visibility),
+        (
+            Without<MinimapBoatMarker>,
+            Without<ToastPanel>,
+            Without<ControlsBar>,
+        ),
+    >,
 ) {
     if let Ok(mut vis) = toast_panel_q.single_mut() {
         *vis = if voyage.toast_timer > 0.0 {
@@ -708,6 +909,21 @@ fn update_hud_minimap_and_toasts(
             let (lx, ty) = world_to_minimap_px(boat_xz, 10.0);
             node.left = Val::Px(lx);
             node.top = Val::Px(ty);
+        }
+    }
+
+    // Update live Pirate dots on the minimap
+    for (pdot, mut node, mut vis) in &mut map_pirates_q {
+        if let Some((ptf, pirate)) = pirate_q.iter().find(|(_, p)| p.id == pdot.pirate_id) {
+            if matches!(pirate.state, PirateState::Patrol | PirateState::Chase) {
+                *vis = Visibility::Visible;
+                let (lx, ty) =
+                    world_to_minimap_px(Vec2::new(ptf.translation.x, ptf.translation.z), 8.0);
+                node.left = Val::Px(lx);
+                node.top = Val::Px(ty);
+            } else {
+                *vis = Visibility::Hidden;
+            }
         }
     }
 
