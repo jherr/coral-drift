@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#062138">
   <title>Coral Drift - 2.5D Tropical Sailing Game</title>
   <meta name="description" content="Sail crystal-blue tropical waters, trade island cargo, upgrade ships, and battle pirates in Coral Drift - built with Rust & Bevy.">
   <style>
@@ -14,6 +17,13 @@
       --gold: #ffd954;
       --cream: #f5f9fc;
       --muted: #b6d6e8;
+      --target-size: 36px;
+    }
+
+    @media (pointer: coarse) {
+      :root {
+        --target-size: 44px;
+      }
     }
 
     *,
@@ -26,78 +36,112 @@
     body {
       margin: 0;
       padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
+      inline-size: 100%;
+      block-size: 100dvh;
+      overscroll-behavior: none;
       background: radial-gradient(circle at 50% 25%, #0d5e8a 0%, var(--ocean-deep) 75%);
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: var(--cream);
+      overflow-wrap: break-word;
     }
 
-    main {
-      position: relative;
-      width: 100%;
-      height: 100%;
+    main#game-shell {
+      position: fixed;
+      inset: 0;
+      inline-size: 100dvw;
+      block-size: 100dvh;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      padding-left: env(safe-area-inset-left, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+      display: flex;
+      background: var(--ocean-deep);
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
 
     #coral-drift-canvas {
       display: block;
-      width: 100%;
-      height: 100%;
+      inline-size: 100%;
+      block-size: 100%;
       outline: none;
       touch-action: none;
     }
 
     dialog#launch-dialog {
-      width: min(560px, calc(100vw - 32px));
+      inline-size: min(520px, calc(100dvw - 24px));
+      max-block-size: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
       padding: 0;
       border: 2px solid rgba(54, 232, 222, 0.55);
       border-radius: 18px;
-      background: rgba(6, 30, 50, 0.94);
+      background: rgba(6, 30, 50, 0.95);
       color: var(--cream);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-      overflow: hidden;
+      overflow-y: auto;
+      user-select: text;
+      -webkit-user-select: text;
     }
 
     dialog#launch-dialog::backdrop {
-      background: rgba(3, 16, 28, 0.72);
+      background: rgba(3, 16, 28, 0.74);
       backdrop-filter: blur(6px);
     }
 
     .hero-wrap {
       position: relative;
-      width: 100%;
-      aspect-ratio: 16 / 9;
+      inline-size: 100%;
+      aspect-ratio: 16 / 10;
       background: var(--ocean-mid);
       overflow: hidden;
     }
 
     .hero-wrap img {
       display: block;
-      width: 100%;
-      height: 100%;
+      inline-size: 100%;
+      block-size: 100%;
+      max-inline-size: 100%;
       object-fit: cover;
     }
 
     .dialog-body {
-      padding: 22px 24px 24px;
+      padding: clamp(16px, 3vw, 24px);
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
 
     h1 {
       margin: 0;
-      font-size: 1.75rem;
+      font-size: clamp(1.35rem, 1rem + 2vw, 1.8rem);
       letter-spacing: 0.04em;
       color: var(--gold);
+      text-wrap: balance;
     }
 
     .tagline {
       margin: 0;
-      font-size: 0.96rem;
+      font-size: clamp(0.88rem, 0.82rem + 0.4vw, 0.98rem);
       line-height: 1.45;
       color: var(--muted);
+      text-wrap: pretty;
+    }
+
+    .touch-tip {
+      margin: 0;
+      padding: 8px 11px;
+      border-radius: 9px;
+      background: rgba(54, 232, 222, 0.12);
+      border: 1px solid rgba(54, 232, 222, 0.35);
+      font-size: 0.84rem;
+      color: var(--aqua);
+      display: none;
+    }
+
+    @media (pointer: coarse) {
+      .touch-tip {
+        display: block;
+      }
     }
 
     .status-row {
@@ -108,13 +152,13 @@
 
     .status-text {
       margin: 0;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
       color: var(--aqua);
     }
 
     progress#load-progress {
-      width: 100%;
-      height: 10px;
+      inline-size: 100%;
+      block-size: 10px;
       accent-color: var(--aqua);
     }
 
@@ -130,8 +174,10 @@
     button#play-btn {
       appearance: none;
       border: 0;
-      border-radius: 10px;
-      padding: 12px 24px;
+      border-radius: 11px;
+      min-block-size: var(--target-size);
+      min-inline-size: 140px;
+      padding: 11px 24px;
       font-size: 1rem;
       font-weight: 700;
       color: #041820;
@@ -157,14 +203,19 @@
 
     .links {
       display: flex;
+      flex-wrap: wrap;
       gap: 14px;
       font-size: 0.86rem;
     }
 
     .links a {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: var(--target-size);
       color: var(--muted);
       text-decoration: underline;
       text-underline-offset: 3px;
+      overflow-wrap: anywhere;
     }
 
     .links a:hover {
@@ -207,12 +258,15 @@
       <div class="dialog-body">
         <h1 id="game-title">CORAL DRIFT</h1>
         <p class="tagline">
-          Sail crystal-blue tropical waters, trade exotic island cargo, hire a Quartermaster for Auto-Pilot, and battle black-sailed pirates under golden sunsets.
+          Sail crystal-blue tropical waters, trade island cargo, hire a Quartermaster for Auto-Pilot, and battle pirates under golden sunsets.
+        </p>
+        <p class="touch-tip">
+          Touch Controls: Hold anywhere on the water to steer toward your finger, tap any island on the chart to set a route, and tap Dock &amp; Trade near harbors!
         </p>
 
         <div class="status-row">
           <p id="status-text" class="status-text" aria-live="polite">
-            Ready to hoist the sails in WebAssembly (WebGL2)...
+            Ready to hoist the sails...
           </p>
           <progress id="load-progress" max="100" value="0" class="hidden" aria-label="Game download progress"></progress>
         </div>
@@ -223,7 +277,7 @@
           <button type="button" id="play-btn">Set Sail</button>
           <nav class="links" aria-label="Project links">
             <a href="https://github.com/jherr/coral-drift/releases/latest" target="_blank" rel="noopener">
-              Download macOS / Windows
+              macOS / Windows
             </a>
             <a href="https://github.com/jherr/coral-drift" target="_blank" rel="noopener">
               GitHub
@@ -242,39 +296,34 @@
     const errorBox = document.getElementById("error-box");
     const canvas = document.getElementById("coral-drift-canvas");
 
-    // Show launch modal so audio starts strictly after a user gesture (WCAG & WebAudio autoplay compliant)
     dialog.showModal();
 
-    // Prevent Esc from dismissing the dialog before WASM has launched
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
     });
 
     async function launchGame() {
       playBtn.disabled = true;
-      playBtn.textContent = "Loading Archipelago...";
+      playBtn.textContent = "Loading...";
       errorBox.classList.add("hidden");
       progressEl.classList.remove("hidden");
-      progressEl.removeAttribute("value"); // Indeterminate spinner while downloading WASM
+      progressEl.removeAttribute("value");
       statusText.textContent = "Downloading Coral Drift WebAssembly bundle...";
 
       try {
-        // Check WebGL2 support up front for a clear message on unsupported browsers
         const glTest = document.createElement("canvas").getContext("webgl2");
         if (!glTest) {
-          throw new Error("WebGL2 is required to play Coral Drift in the browser. Try Chrome, Firefox, Edge, or Safari, or download the native macOS/Windows build.");
+          throw new Error("WebGL2 is required to play Coral Drift in the browser. Try Safari, Chrome, Firefox, or Edge.");
         }
 
         const mod = await import("./pkg/tropical_sailing.js");
-        statusText.textContent = "Initializing tropical ocean & audio synthesizer...";
+        statusText.textContent = "Initializing tropical ocean & audio...";
 
         await mod.default();
 
-        // Close modal and move keyboard focus cleanly onto the game canvas
         dialog.close();
         canvas.focus();
       } catch (err) {
-        // Bevy's winit loop intentionally throws a sentinel "Using exceptions for control flow" error on start
         const msg = String(err?.message ?? err);
         if (msg.includes("Using exceptions for control flow")) {
           dialog.close();

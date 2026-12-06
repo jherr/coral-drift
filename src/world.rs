@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use std::f32::consts::{PI, TAU};
 
 pub const MAX_ISLANDS: usize = 8;
@@ -361,6 +362,52 @@ impl TimeOfDay {
 fn smooth_t(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct ResponsiveLayout {
+    pub width: f32,
+    pub height: f32,
+    pub is_compact: bool,
+    pub is_portrait: bool,
+    pub minimap_size: f32,
+}
+
+impl Default for ResponsiveLayout {
+    fn default() -> Self {
+        Self {
+            width: 1280.0,
+            height: 800.0,
+            is_compact: false,
+            is_portrait: false,
+            minimap_size: 160.0,
+        }
+    }
+}
+
+pub fn update_responsive_layout(
+    window_q: Query<&Window, With<PrimaryWindow>>,
+    mut layout: ResMut<ResponsiveLayout>,
+) {
+    let Ok(win) = window_q.single() else {
+        return;
+    };
+    let w = win.width().max(1.0);
+    let h = win.height().max(1.0);
+    let is_portrait = h > w * 1.05;
+    let is_compact = w < 760.0 || is_portrait;
+    let minimap_size = if is_compact { 108.0 } else { 160.0 };
+
+    if (layout.width - w).abs() > 0.5
+        || (layout.height - h).abs() > 0.5
+        || layout.is_compact != is_compact
+    {
+        layout.width = w;
+        layout.height = h;
+        layout.is_compact = is_compact;
+        layout.is_portrait = is_portrait;
+        layout.minimap_size = minimap_size;
+    }
 }
 
 #[derive(Resource)]

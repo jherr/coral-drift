@@ -33,7 +33,10 @@ use trade::{ArchipelagoMarkets, PlayerEconomy, TradeUiState, update_market_econo
 use trade::{DockTab, ShipTier};
 use trade_ui::TradeUiPlugin;
 use water::WaterPlugin;
-use world::{Archipelago, TimeOfDay, VoyageState, Wind, update_time_of_day, update_wind};
+use world::{
+    Archipelago, ResponsiveLayout, TimeOfDay, VoyageState, Wind, update_responsive_layout,
+    update_time_of_day, update_wind,
+};
 
 fn resolve_asset_path() -> String {
     #[cfg(target_arch = "wasm32")]
@@ -69,6 +72,21 @@ fn main() {
 
     let mut app = App::new();
 
+    let (win_w, win_h) = {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if std::env::var("CORAL_DRIFT_PORTRAIT_TEST").is_ok() {
+                (390, 844)
+            } else {
+                (1280, 800)
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            (1280, 800)
+        }
+    };
+
     app.insert_resource(ClearColor(Color::srgb(0.56, 0.87, 0.98)))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.76, 0.90, 1.0),
@@ -78,6 +96,7 @@ fn main() {
         .init_resource::<Archipelago>()
         .init_resource::<Wind>()
         .init_resource::<TimeOfDay>()
+        .init_resource::<ResponsiveLayout>()
         .init_resource::<VoyageState>()
         .init_resource::<PlayerEconomy>()
         .init_resource::<ArchipelagoMarkets>()
@@ -92,7 +111,7 @@ fn main() {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "Coral Drift - 2.5D Tropical Sailing".to_string(),
-                        resolution: WindowResolution::new(1280, 800),
+                        resolution: WindowResolution::new(win_w, win_h),
                         canvas: Some("#coral-drift-canvas".to_string()),
                         fit_canvas_to_parent: true,
                         prevent_default_event_handling: true,
@@ -112,7 +131,15 @@ fn main() {
             TradeUiPlugin,
         ))
         .add_systems(Startup, setup_tropical_sunlight)
-        .add_systems(Update, (update_wind, update_time_of_day, update_market_economy));
+        .add_systems(
+            Update,
+            (
+                update_responsive_layout,
+                update_wind,
+                update_time_of_day,
+                update_market_economy,
+            ),
+        );
 
     #[cfg(not(target_arch = "wasm32"))]
     app.init_resource::<ScreenshotShowcase>().add_systems(
@@ -139,6 +166,7 @@ fn setup_tropical_sunlight(mut commands: Commands) {
 #[derive(Resource)]
 struct ScreenshotShowcase {
     enabled: bool,
+    out_dir: String,
     step: u32,
     frame_counter: u32,
     f12_counter: u32,
@@ -148,11 +176,14 @@ struct ScreenshotShowcase {
 impl Default for ScreenshotShowcase {
     fn default() -> Self {
         let enabled = std::env::var("CORAL_DRIFT_CAPTURE_SHOTS").is_ok();
+        let out_dir = std::env::var("CORAL_DRIFT_SHOT_DIR")
+            .unwrap_or_else(|_| "docs/screenshots".to_string());
         if enabled {
-            let _ = std::fs::create_dir_all("docs/screenshots");
+            let _ = std::fs::create_dir_all(&out_dir);
         }
         Self {
             enabled,
+            out_dir,
             step: 0,
             frame_counter: 0,
             f12_counter: 1,
@@ -221,9 +252,10 @@ fn run_showcase_screenshot_capture(
                 cam.orbit_yaw = -0.32;
             }
             if showcase.frame_counter == 35 {
+                let p = format!("{}/tropical-day.png", showcase.out_dir);
                 commands
                     .spawn(Screenshot::primary_window())
-                    .observe(save_to_disk("docs/screenshots/tropical-day.png"));
+                    .observe(save_to_disk(p));
                 showcase.step = 1;
                 showcase.frame_counter = 0;
             }
@@ -254,9 +286,10 @@ fn run_showcase_screenshot_capture(
             }
             if showcase.frame_counter == 36 {
                 voyage.toast_timer = 0.0;
+                let p = format!("{}/golden-sunset.png", showcase.out_dir);
                 commands
                     .spawn(Screenshot::primary_window())
-                    .observe(save_to_disk("docs/screenshots/golden-sunset.png"));
+                    .observe(save_to_disk(p));
                 showcase.step = 2;
                 showcase.frame_counter = 0;
             }
@@ -279,9 +312,10 @@ fn run_showcase_screenshot_capture(
                 }
             }
             if showcase.frame_counter == 38 {
+                let p = format!("{}/moonlit-lagoon.png", showcase.out_dir);
                 commands
                     .spawn(Screenshot::primary_window())
-                    .observe(save_to_disk("docs/screenshots/moonlit-lagoon.png"));
+                    .observe(save_to_disk(p));
                 showcase.step = 3;
                 showcase.frame_counter = 0;
             }
@@ -301,9 +335,10 @@ fn run_showcase_screenshot_capture(
                 voyage.toast_timer = 0.0;
             }
             if showcase.frame_counter == 25 {
+                let p = format!("{}/town-market.png", showcase.out_dir);
                 commands
                     .spawn(Screenshot::primary_window())
-                    .observe(save_to_disk("docs/screenshots/town-market.png"));
+                    .observe(save_to_disk(p));
                 showcase.step = 4;
                 showcase.frame_counter = 0;
             }

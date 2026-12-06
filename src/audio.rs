@@ -600,17 +600,14 @@ fn update_ocean_ambience(
     mut amb_q: Query<&mut AudioSink, (With<OceanAmbienceAudio>, Without<TropicalMusicAudio>)>,
     mut music_q: Query<&mut AudioSink, (With<TropicalMusicAudio>, Without<OceanAmbienceAudio>)>,
 ) {
-    let mut changed = false;
     if keys.just_pressed(KeyCode::KeyV) {
         settings.muted = !settings.muted;
-        changed = true;
     }
     if keys.just_pressed(KeyCode::KeyN) {
         settings.music_enabled = !settings.music_enabled;
-        changed = true;
     }
 
-    if changed {
+    if settings.is_changed() {
         for mut sink in &mut amb_q {
             if settings.muted {
                 sink.mute();

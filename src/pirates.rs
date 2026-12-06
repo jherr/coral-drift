@@ -14,7 +14,8 @@ pub struct PiratesPlugin;
 
 impl Plugin for PiratesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PlayerCannonState>()
+        app.add_message::<FireCannonRequest>()
+            .init_resource::<PlayerCannonState>()
             .add_systems(Startup, spawn_pirate_fleet)
             .add_systems(
                 Update,
@@ -32,6 +33,9 @@ impl Plugin for PiratesPlugin {
 }
 
 pub const NUM_PIRATES: usize = 4;
+
+#[derive(Message, Default, Clone, Copy, Debug)]
+pub struct FireCannonRequest;
 
 #[derive(Resource)]
 pub struct PlayerCannonState {
@@ -594,10 +598,12 @@ fn spawn_cannonball(
     ));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_player_cannons(
     mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    mut fire_reqs: MessageReader<FireCannonRequest>,
     economy: Res<PlayerEconomy>,
     ui_state: Res<TradeUiState>,
     assets: Res<CombatAssets>,
@@ -615,11 +621,14 @@ fn handle_player_cannons(
         cannon_state.alert_cooldown = (cannon_state.alert_cooldown - dt).max(0.0);
     }
 
+    let touch_fire = fire_reqs.read().count() > 0;
+
     if ui_state.is_modal_open() {
         return;
     }
 
-    let fire_pressed = keys.just_pressed(KeyCode::KeyC) || keys.just_pressed(KeyCode::Enter);
+    let fire_pressed =
+        touch_fire || keys.just_pressed(KeyCode::KeyC) || keys.just_pressed(KeyCode::Enter);
     if !fire_pressed || cannon_state.cooldown > 0.0 {
         return;
     }

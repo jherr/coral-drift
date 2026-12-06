@@ -7,7 +7,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use crate::audio::SfxEvent;
 use crate::trade::{ActiveModal, DockTab, PlayerEconomy, ShipTier, TradeUiState};
 use crate::world::{
-    Archipelago, VoyageState, WORLD_HALF_EXTENT, Wind, angle_diff, ocean_wave_height,
+    Archipelago, ResponsiveLayout, VoyageState, WORLD_HALF_EXTENT, Wind, angle_diff,
+    ocean_wave_height,
 };
 
 pub struct BoatPlugin;
@@ -661,15 +662,19 @@ fn sync_ship_visuals(
     boat.rendered_ship_version = economy.ship_visual_version;
 }
 
+#[allow(clippy::too_many_arguments)]
 fn boat_controls_and_physics(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    touches: Res<Touches>,
     wind: Res<Wind>,
+    layout: Res<ResponsiveLayout>,
     mut archipelago: ResMut<Archipelago>,
     mut voyage: ResMut<VoyageState>,
     mut economy: ResMut<PlayerEconomy>,
     mut ui_state: ResMut<TradeUiState>,
     mut sfx: MessageWriter<SfxEvent>,
+    cam_q: Query<(&Camera, &GlobalTransform), (With<FollowCamera>, Without<Boat>)>,
     mut boat_q: Query<(&mut Transform, &mut Boat)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -752,8 +757,30 @@ fn boat_controls_and_physics(
     // Sailing inputs are paused while docked in town (or viewing the full-screen ledger)
     let controls_active = !ui_state.is_docked();
 
+    // One-thumb touch-to-steer on the open water (ignores touches in top/bottom HUD zones)
+    let mut touch_world_target: Option<Vec2> = None;
+    if controls_active && !ui_state.is_modal_open() {
+        let top_guard = if layout.is_compact { 132.0 } else { 150.0 };
+        let bottom_guard = if layout.is_compact { 138.0 } else { 90.0 };
+        if let Some(touch) = touches.iter().next() {
+            let pos = touch.position();
+            if pos.y > top_guard && pos.y < (layout.height - bottom_guard)
+                && let Ok((camera, cam_gt)) = cam_q.single()
+                && let Ok(ray) = camera.viewport_to_world(cam_gt, pos)
+                && ray.direction.y.abs() > 0.001
+            {
+                let t_hit = -ray.origin.y / ray.direction.y;
+                if t_hit > 0.0 {
+                    let hit = ray.origin + *ray.direction * t_hit;
+                    touch_world_target = Some(Vec2::new(hit.x, hit.z));
+                }
+            }
+        }
+    }
+
     let manual_input = controls_active
-        && (keys.pressed(KeyCode::KeyA)
+        && (touch_world_target.is_some()
+            || keys.pressed(KeyCode::KeyA)
             || keys.pressed(KeyCode::ArrowLeft)
             || keys.pressed(KeyCode::KeyD)
             || keys.pressed(KeyCode::ArrowRight)
@@ -835,6 +862,16 @@ fn boat_controls_and_physics(
                 }
             } else {
                 economy.autopilot_engaged = false;
+            }
+        } else if let Some(target_xz) = touch_world_target {
+            // Smoothly steer toward the player's finger on the ocean and unfurl sails!
+            let cur_xz = Vec2::new(transform.translation.x, transform.translation.z);
+            let to_finger = target_xz - cur_xz;
+            if to_finger.length_squared() > 9.0 {
+                let desired_heading = to_finger.y.atan2(to_finger.x);
+                let diff = angle_diff(boat.heading, desired_heading);
+                steer = (diff * 2.1).clamp(-1.0, 1.0);
+                boat.sail_level = (boat.sail_level + dt * 1.4).clamp(0.0, 1.0);
             }
         } else {
             if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
@@ -1151,6 +1188,7 @@ fn update_camera_follow(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     ui_state: Res<TradeUiState>,
+    layout: Res<ResponsiveLayout>,
     mut wheel_events: MessageReader<MouseWheel>,
     boat_q: Query<(&Transform, &Boat), Without<FollowCamera>>,
     mut cam_q: Query<(&mut Transform, &mut FollowCamera)>,
@@ -1196,8 +1234,17 @@ fn update_camera_follow(
 
     let focus = Vec3::new(boat_tf.translation.x, 1.2, boat_tf.translation.z) + cam.look_ahead;
 
-    let horiz_dist = 52.0 * cam.zoom;
-    let height = 47.0 * cam.zoom;
+    // Pull camera gently wider on tall portrait phone screens so surrounding islands & dolphins stay framed!
+    let aspect = layout.width / layout.height.max(1.0);
+    let portrait_scale = if aspect < 0.92 {
+        (0.95 / aspect.max(0.45)).clamp(1.0, 1.46)
+    } else {
+        1.0
+    };
+    let effective_zoom = cam.zoom * portrait_scale;
+
+    let horiz_dist = 52.0 * effective_zoom;
+    let height = 47.0 * effective_zoom;
     let offset = Vec3::new(
         cam.orbit_yaw.sin() * horiz_dist,
         height,
