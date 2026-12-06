@@ -18,12 +18,12 @@ jobs:
       matrix:
         include:
           - name: macOS Apple Silicon
-            os: macos-14
+            os: macos-latest
             target: aarch64-apple-darwin
             artifact: coral-drift-macos-apple-silicon.zip
             platform: macos
           - name: macOS Intel
-            os: macos-14
+            os: macos-latest
             target: x86_64-apple-darwin
             artifact: coral-drift-macos-intel.zip
             platform: macos
